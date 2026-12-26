@@ -1,0 +1,208 @@
+/* custom.css — Стили для десктопной и мобильной адаптации (iOS / Android / Desktop) */
+
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+
+:root {
+  --sat: env(safe-area-inset-top, 0px);
+  --sab: env(safe-area-inset-bottom, 0px);
+  --sal: env(safe-area-inset-left, 0px);
+  --sar: env(safe-area-inset-right, 0px);
+}
+
+body {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  padding-bottom: calc(4.5rem + var(--sab)); /* Отступ для нижней мобильной панели */
+}
+
+@media (min-width: 640px) {
+  body {
+    padding-bottom: 1.5rem;
+  }
+}
+
+/* Кастомный скроллбар */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+/* Плавные переходы для табов */
+.tab-pane {
+  display: none;
+  animation: fadeIn 0.18s ease-in-out;
+}
+.tab-pane.active {
+  display: block;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Бейджи статусов */
+.status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.25rem 0.625rem;
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+.status-dot {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 9999px;
+  shrink: 0;
+}
+
+/* Модальные окна */
+.modal-overlay {
+  background: rgba(15, 23, 42, 0.55);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+}
+
+/* Toast уведомления */
+#toast-container {
+  position: fixed;
+  top: calc(1rem + var(--sat));
+  right: 1rem;
+  left: 1rem;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  pointer-events: none;
+}
+
+@media (min-width: 640px) {
+  #toast-container {
+    top: auto;
+    bottom: 1.5rem;
+    right: 1.5rem;
+    left: auto;
+    min-width: 320px;
+    max-width: 440px;
+  }
+}
+
+.toast {
+  pointer-events: auto;
+  width: 100%;
+  padding: 0.875rem 1.125rem;
+  border-radius: 1rem;
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.15), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  animation: slideDown 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: all 0.2s ease;
+}
+
+@keyframes slideDown {
+  from { opacity: 0; transform: translateY(-12px) scale(0.95); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.toast-success {
+  background: #065F46;
+  color: #ECFDF5;
+  border-left: 4px solid #34D399;
+}
+.toast-error {
+  background: #991B1B;
+  color: #FEF2F2;
+  border-left: 4px solid #F87171;
+}
+.toast-info {
+  background: #1E293B;
+  color: #F8FAFC;
+  border-left: 4px solid #38BDF8;
+}
+
+/* Интерактивные карточки предпросмотра */
+.preview-box {
+  background: #F8FAFC;
+  border: 1px dashed #CBD5E1;
+  border-radius: 1rem;
+  padding: 0.25rem;
+  transition: all 0.2s ease;
+  overflow: hidden;
+  width: 100%;
+}
+.preview-box.has-data {
+  background: transparent;
+  border: none;
+  padding: 0;
+}
+
+/* Стиль для активных ссылок в десктопном меню */
+.nav-link.active {
+  background-color: #ffffff;
+  color: #4F46E5;
+  font-weight: 600;
+  box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.08), 0 1px 2px -1px rgba(0, 0, 0, 0.08);
+}
+
+/* Стиль для активных ссылок в мобильном нижнем таб-баре */
+.mobile-nav-link.active {
+  color: #4F46E5;
+}
+.mobile-nav-link.active .mobile-nav-icon {
+  transform: translateY(-2px);
+}
+.mobile-nav-link.active .mobile-nav-dot {
+  opacity: 1;
+}
+
+/* Режим редактора / просмотра: скрытие и показ элементов управления */
+body:not(.editor-enabled) .editor-only,
+body:not(.editor-enabled) .admin-only {
+  display: none !important;
+}
+
+body.editor-enabled .view-only {
+  display: none !important;
+}
+
+/* Полнотекстовое отображение примечаний без обрезки */
+.table-comment-cell {
+  white-space: normal;
+  word-break: break-word;
+  line-height: 1.4;
+  min-width: 160px;
+}
+
+/* Стили валидации полей ввода */
+.input-invalid {
+  border-color: #EF4444 !important;
+  background-color: #FEF2F2 !important;
+}
+.input-invalid:focus {
+  ring-color: #EF4444 !important;
+}
+
+/* Адаптивные сенсорные элементы управления на смартфонах */
+@media (max-width: 640px) {
+  input, select, textarea, button {
+    font-size: 16px !important; /* Предотвращает нежелательный автозум в iOS Safari */
+  }
+}
