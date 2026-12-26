@@ -420,6 +420,7 @@ function initForms() {
         const imei = document.getElementById("inflow-imei").value.trim();
         const typeId = document.getElementById("inflow-type").value;
         const statusId = document.getElementById("inflow-status").value;
+        const warehouseName = document.getElementById("inflow-warehouse").value.trim() || "Основной склад";
         const date = document.getElementById("inflow-date").value;
         const notes = document.getElementById("inflow-notes").value.trim();
 
@@ -428,11 +429,13 @@ function initForms() {
           imei: imei || null,
           equipment_type_id: typeId,
           status_id: statusId,
+          warehouse_name: warehouseName,
           received_date: date
         }, true, notes || "Первичное оприходование");
 
         showToast(`Оборудование ${sn} успешно добавлено!`, "success");
         formInflow.reset();
+        document.getElementById("inflow-warehouse").value = warehouseName;
         setTodayDates();
         refreshFormDropdowns();
         renderDashboard();
@@ -598,6 +601,7 @@ function initForms() {
         const employeeId = document.getElementById("return-employee").value;
         const account = document.getElementById("return-account").value.trim();
         const order = document.getElementById("return-order").value.trim();
+        const warehouseName = document.getElementById("return-warehouse").value.trim() || "Основной склад";
         const notes = document.getElementById("return-notes").value.trim();
 
         await window.db.performReturnOrWriteOff({
@@ -607,11 +611,13 @@ function initForms() {
           employee_id: employeeId,
           account_number: account,
           order_number: order,
+          warehouse_name: warehouseName,
           notes: notes
         });
 
         showToast(`Операция «${processType}» для ${sn} проведена!`, "success");
         formReturn.reset();
+        document.getElementById("return-warehouse").value = warehouseName;
         setTodayDates();
         resetPreview("return-preview", "return-submit-btn");
         refreshFormDropdowns();
@@ -676,6 +682,17 @@ function refreshFormDropdowns() {
       return `<option value="${eq.serial_number}">${eq.type_name} | ${eq.status_name} ${eq.employee_name !== '—' ? `(${eq.employee_name})` : ''}</option>`;
     }).join("");
   });
+
+  const whDatalist = document.getElementById("datalist-warehouses");
+  if (whDatalist) {
+    const whSet = new Set(["Основной склад"]);
+    allEquipment.forEach(eq => {
+      if (eq.warehouse_name && eq.warehouse_name.trim()) {
+        whSet.add(eq.warehouse_name.trim());
+      }
+    });
+    whDatalist.innerHTML = Array.from(whSet).map(w => `<option value="${w}"></option>`).join("");
+  }
 }
 
 function setupSNPreview(inputId, previewBoxId, submitBtnId, onFoundCallback) {
@@ -728,8 +745,8 @@ function setupSNPreview(inputId, previewBoxId, submitBtnId, onFoundCallback) {
 
             <div class="grid grid-cols-2 gap-2 text-[11px]">
               <div class="p-1.5">
-                <span class="text-slate-400 block text-[10px]">Держатель:</span>
-                <span class="font-medium text-slate-800 block truncate" title="${eq.employee_name}">${eq.employee_name}</span>
+                <span class="text-slate-400 block text-[10px]">Склад / Держатель:</span>
+                <span class="font-medium text-slate-800 block truncate" title="${eq.employee_name !== '—' ? eq.employee_name : (eq.warehouse_name || '—')}">${eq.employee_name !== '—' ? eq.employee_name : (eq.warehouse_name || '—')}</span>
               </div>
 
               <div class="p-1.5">
@@ -737,6 +754,7 @@ function setupSNPreview(inputId, previewBoxId, submitBtnId, onFoundCallback) {
                 <span class="font-mono text-slate-700 block truncate" title="${eq.current_account_number || '—'}">${eq.current_account_number || '—'}</span>
               </div>
             </div>
+            ${eq.comments ? `<div class="text-[11px] text-slate-600 bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-100 truncate" title="${eq.comments}">💬 ${eq.comments}</div>` : ''}
           </div>
 
         </div>
@@ -824,6 +842,8 @@ function renderWarehouse() {
         item.serial_number.toLowerCase().includes(query) ||
         (item.imei && item.imei.toLowerCase().includes(query)) ||
         (item.type_name && item.type_name.toLowerCase().includes(query)) ||
+        (item.warehouse_name && item.warehouse_name.toLowerCase().includes(query)) ||
+        (item.comments && item.comments.toLowerCase().includes(query)) ||
         (item.current_account_number && item.current_account_number.toLowerCase().includes(query)) ||
         (item.current_order_number && item.current_order_number.toLowerCase().includes(query)) ||
         (item.employee_name && item.employee_name.toLowerCase().includes(query))
@@ -868,12 +888,13 @@ function renderWarehouse() {
             <div class="grid grid-cols-2 gap-2 text-[11px] bg-slate-50 p-2.5 rounded-xl border border-slate-100">
               <div><span class="text-slate-400">IMEI:</span> <b class="font-mono text-slate-700">${item.imei || '—'}</b></div>
               <div><span class="text-slate-400">Приход:</span> <span class="text-slate-600">${item.received_date}</span></div>
-              <div class="col-span-2"><span class="text-slate-400">Держатель:</span> <b class="text-slate-800">${item.employee_name}</b></div>
+              <div class="col-span-2"><span class="text-slate-400">Склад / Локация:</span> <b class="text-slate-800">${item.employee_name !== '—' ? item.employee_name : (item.warehouse_name || '—')}</b></div>
               ${item.current_account_number || item.current_order_number ? `
                 <div class="col-span-2 text-indigo-700 font-mono">
                   <span class="text-slate-400">Л/С:</span> ${item.current_account_number || '—'} ${item.current_order_number ? `(зак. ${item.current_order_number})` : ''}
                 </div>
               ` : ''}
+              ${item.comments ? `<div class="col-span-2 text-slate-600 italic">${item.comments}</div>` : ''}
             </div>
 
             <div class="flex items-center justify-between pt-1 text-xs">
@@ -895,13 +916,16 @@ function renderWarehouse() {
     if (list.length === 0) {
       tableBody.innerHTML = `
         <tr>
-          <td colspan="8" class="px-4 py-8 text-center text-gray-400 text-sm">
+          <td colspan="9" class="px-4 py-8 text-center text-gray-400 text-sm">
             По вашему запросу оборудование не найдено
           </td>
         </tr>
       `;
     } else {
       tableBody.innerHTML = list.map(item => {
+        const locationLabel = item.employee_name !== '—'
+          ? `<span class="font-medium text-gray-800">${item.employee_name}</span>`
+          : (item.warehouse_name ? `<span class="text-emerald-700 font-medium">${item.warehouse_name}</span>` : '<span class="text-gray-400">—</span>');
         return `
           <tr class="hover:bg-slate-50 transition border-b border-gray-100 last:border-0 group">
             <td class="px-4 py-3 font-mono font-bold text-sm text-indigo-600">
@@ -920,12 +944,15 @@ function renderWarehouse() {
               </span>
             </td>
             <td class="px-4 py-3 text-xs text-gray-600">
-              ${item.employee_name !== '—' ? `<span class="font-medium text-gray-800">${item.employee_name}</span>` : '<span class="text-gray-400">—</span>'}
+              ${locationLabel}
             </td>
             <td class="px-4 py-3 text-xs text-gray-600">
               ${item.current_account_number ? `<span class="bg-blue-50 text-blue-700 px-2 py-0.5 rounded font-mono font-medium">${item.current_account_number}</span>` : ''}
               ${item.current_order_number ? `<span class="text-gray-400 block text-[11px]">зак. ${item.current_order_number}</span>` : ''}
               ${!item.current_account_number && !item.current_order_number ? '<span class="text-gray-300">—</span>' : ''}
+            </td>
+            <td class="px-4 py-3 text-xs text-slate-600 max-w-[200px]">
+              ${item.comments ? `<span class="line-clamp-2" title="${item.comments}">${item.comments}</span>` : '<span class="text-gray-300">—</span>'}
             </td>
             <td class="px-4 py-3 text-xs text-gray-400">
               ${item.received_date}
@@ -1000,6 +1027,8 @@ function renderMovements() {
       return (
         m.equipment_sn.toLowerCase().includes(query) ||
         (m.type_name && m.type_name.toLowerCase().includes(query)) ||
+        (m.from_location && m.from_location.toLowerCase().includes(query)) ||
+        (m.to_location && m.to_location.toLowerCase().includes(query)) ||
         (m.employee_name && m.employee_name.toLowerCase().includes(query)) ||
         (m.account_number && m.account_number.toLowerCase().includes(query)) ||
         (m.order_number && m.order_number.toLowerCase().includes(query)) ||
@@ -1040,6 +1069,11 @@ function renderMovements() {
             <div class="text-xs font-semibold text-slate-800">${m.type_name}</div>
 
             <div class="text-[11px] text-slate-500 space-y-1 bg-slate-50 p-2.5 rounded-xl border border-slate-100">
+              ${m.from_location || m.to_location ? `
+                <div class="text-slate-700 font-medium pb-1 border-b border-slate-200/60">
+                  <span class="text-slate-400">Маршрут:</span> ${m.from_location || '—'} &rarr; <b>${m.to_location || '—'}</b>
+                </div>
+              ` : ''}
               <div class="flex justify-between">
                 <span>Дата/время:</span>
                 <span class="font-mono text-slate-700">${m.movement_datetime}</span>
@@ -1073,7 +1107,7 @@ function renderMovements() {
     if (list.length === 0) {
       tableBody.innerHTML = `
         <tr>
-          <td colspan="9" class="px-4 py-8 text-center text-gray-400 text-sm">
+          <td colspan="10" class="px-4 py-8 text-center text-gray-400 text-sm">
             Записи перемещений не найдены
           </td>
         </tr>
@@ -1095,6 +1129,11 @@ function renderMovements() {
               <span class="font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-800 border border-slate-200 whitespace-nowrap inline-block">
                 ${m.process_type}
               </span>
+            </td>
+            <td class="px-4 py-3 text-xs text-slate-700 min-w-[180px]">
+              ${m.from_location || m.to_location
+                ? `<div class="space-y-0.5"><span class="text-slate-400">${m.from_location || '—'}</span> <span class="text-indigo-500 font-bold">&rarr;</span> <span class="font-semibold text-slate-800">${m.to_location || '—'}</span></div>`
+                : '<span class="text-slate-300">—</span>'}
             </td>
             <td class="px-4 py-3 text-xs text-gray-500 whitespace-nowrap">
               ${m.movement_datetime}
@@ -1575,6 +1614,7 @@ function openEquipmentHistoryModal(sn) {
             <span class="text-slate-400 font-mono text-[10px] sm:text-xs">${m.movement_datetime}</span>
           </div>
           <p class="text-xs text-slate-600 mb-1">
+            ${m.from_location || m.to_location ? `<span class="text-slate-500">${m.from_location || '—'}</span> &rarr; <b>${m.to_location || '—'}</b><br>` : ''}
             ${m.employee_name !== '—' ? `Инициатор: <b>${m.employee_name}</b><br>` : ''}
             ${m.account_number ? `Л/С: <b>${m.account_number}</b> ` : ''}
             ${m.order_number ? `Заказ: <b>${m.order_number}</b>` : ''}
