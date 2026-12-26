@@ -422,6 +422,9 @@ function initForms() {
         const statusId = document.getElementById("inflow-status").value;
         const warehouseName = document.getElementById("inflow-warehouse").value.trim() || "Основной склад";
         const date = document.getElementById("inflow-date").value;
+        const docNumber = document.getElementById("inflow-doc-number").value.trim();
+        const docDate = document.getElementById("inflow-doc-date").value;
+        const inTrackTrace = document.getElementById("inflow-track-trace").checked;
         const notes = document.getElementById("inflow-notes").value.trim();
 
         await window.db.addEquipment({
@@ -430,7 +433,10 @@ function initForms() {
           equipment_type_id: typeId,
           status_id: statusId,
           warehouse_name: warehouseName,
-          received_date: date
+          received_date: date,
+          receipt_doc_number: docNumber || null,
+          receipt_doc_date: docDate || null,
+          in_track_trace: inTrackTrace
         }, true, notes || "Первичное оприходование");
 
         showToast(`Оборудование ${sn} успешно добавлено!`, "success");
@@ -445,27 +451,53 @@ function initForms() {
     });
   }
 
-  // Форма 2: Выдача
-  setupSNPreview("issue-sn", "issue-preview", "issue-submit-btn");
+  // Форма 2: Выдача / Передача
+  const transferTypeSelect = document.getElementById("issue-transfer-type");
+  const issueEmployeeSelect = document.getElementById("issue-employee");
+  const issueEmployeeReq = document.getElementById("issue-employee-req");
+  if (transferTypeSelect && issueEmployeeSelect) {
+    transferTypeSelect.addEventListener("change", () => {
+      const isFull = transferTypeSelect.value === "Полная передача";
+      issueEmployeeSelect.required = !isFull;
+      if (issueEmployeeReq) issueEmployeeReq.classList.toggle("hidden", isFull);
+    });
+  }
+
+  setupSNPreview("issue-sn", "issue-preview", "issue-submit-btn", (eq) => {
+    const chkTT = document.getElementById("issue-track-trace");
+    if (chkTT) chkTT.checked = Boolean(eq && eq.in_track_trace);
+  });
+
   const formIssue = document.getElementById("form-issue");
   if (formIssue) {
     formIssue.addEventListener("submit", async (e) => {
       e.preventDefault();
       try {
         const sn = document.getElementById("issue-sn").value.trim();
+        const transferType = document.getElementById("issue-transfer-type").value;
         const employeeId = document.getElementById("issue-employee").value;
         const datetime = document.getElementById("issue-datetime").value;
+        const inTrackTrace = document.getElementById("issue-track-trace").checked;
         const notes = document.getElementById("issue-notes").value.trim();
 
         await window.db.performIssue({
           serial_number: sn,
-          employee_id: employeeId,
+          transfer_type: transferType,
+          employee_id: employeeId || null,
           datetime: datetime,
+          in_track_trace: inTrackTrace,
           notes: notes
         });
 
-        showToast(`Оборудование ${sn} выдано сотруднику!`, "success");
+        showToast(
+          transferType === "Полная передача"
+            ? `Полная передача ${sn} оформлена!`
+            : `Оборудование ${sn} выдано сотруднику!`,
+          "success"
+        );
         formIssue.reset();
+        if (issueEmployeeSelect) issueEmployeeSelect.required = true;
+        if (issueEmployeeReq) issueEmployeeReq.classList.remove("hidden");
         setTodayDates();
         resetPreview("issue-preview", "issue-submit-btn");
         refreshFormDropdowns();
@@ -754,6 +786,12 @@ function setupSNPreview(inputId, previewBoxId, submitBtnId, onFoundCallback) {
                 <span class="font-mono text-slate-700 block truncate" title="${eq.current_account_number || '—'}">${eq.current_account_number || '—'}</span>
               </div>
             </div>
+            <div class="flex flex-wrap items-center gap-1.5 text-[10px]">
+              <span class="px-2 py-0.5 rounded-full font-semibold ${eq.in_track_trace ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-500'}">
+                Track &amp; Trace: ${eq.in_track_trace ? 'Да' : 'Нет'}
+              </span>
+              ${eq.receipt_doc_number ? `<span class="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-medium">Док: ${eq.receipt_doc_number}${eq.receipt_doc_date ? ` от ${eq.receipt_doc_date}` : ''}</span>` : ''}
+            </div>
             ${eq.comments ? `<div class="text-[11px] text-slate-600 bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-100 truncate" title="${eq.comments}">💬 ${eq.comments}</div>` : ''}
           </div>
 
@@ -835,6 +873,12 @@ function renderWarehouse() {
   const employeeFilter = document.getElementById("filter-warehouse-employee")?.value;
 
   let list = window.db.getEquipmentWithDetails();
+  const hiddenTransferredCount = list.filter(item => (item.status_name || "").toLowerCase() === "полная передача").length;
+
+  // По умолчанию (без поиска и без выбора конкретного статуса) скрываем оборудование со статусом "полная передача"
+  if (!query && !statusFilter) {
+    list = list.filter(item => (item.status_name || "").toLowerCase() !== "полная передача");
+  }
 
   if (query) {
     list = list.filter(item => {
@@ -843,6 +887,8 @@ function renderWarehouse() {
         (item.imei && item.imei.toLowerCase().includes(query)) ||
         (item.type_name && item.type_name.toLowerCase().includes(query)) ||
         (item.warehouse_name && item.warehouse_name.toLowerCase().includes(query)) ||
+        (item.receipt_doc_number && item.receipt_doc_number.toLowerCase().includes(query)) ||
+        (item.receipt_doc_date && item.receipt_doc_date.toLowerCase().includes(query)) ||
         (item.comments && item.comments.toLowerCase().includes(query)) ||
         (item.current_account_number && item.current_account_number.toLowerCase().includes(query)) ||
         (item.current_order_number && item.current_order_number.toLowerCase().includes(query)) ||
@@ -861,7 +907,11 @@ function renderWarehouse() {
     list = list.filter(item => Number(item.current_employee_id) === Number(employeeFilter));
   }
 
-  if (countBadge) countBadge.innerText = `${list.length} шт.`;
+  if (countBadge) {
+    countBadge.innerText = !query && !statusFilter && hiddenTransferredCount > 0
+      ? `${list.length} шт. (+${hiddenTransferredCount} в полной передаче — через поиск)`
+      : `${list.length} шт.`;
+  }
 
   // 1. РЕНДЕР ДЛЯ МОБИЛЬНЫХ КАРТОЧЕК (Без горизонтальной прокрутки)
   if (cardsContainer) {
@@ -889,6 +939,10 @@ function renderWarehouse() {
               <div><span class="text-slate-400">IMEI:</span> <b class="font-mono text-slate-700">${item.imei || '—'}</b></div>
               <div><span class="text-slate-400">Приход:</span> <span class="text-slate-600">${item.received_date}</span></div>
               <div class="col-span-2"><span class="text-slate-400">Склад / Локация:</span> <b class="text-slate-800">${item.employee_name !== '—' ? item.employee_name : (item.warehouse_name || '—')}</b></div>
+              <div class="col-span-2 flex flex-wrap gap-1.5 items-center">
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${item.in_track_trace ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200/70 text-slate-600'}">Track &amp; Trace: ${item.in_track_trace ? 'Да' : 'Нет'}</span>
+                ${item.receipt_doc_number ? `<span class="text-[10px] text-indigo-700 font-medium">Док: ${item.receipt_doc_number}${item.receipt_doc_date ? ` от ${item.receipt_doc_date}` : ''}</span>` : ''}
+              </div>
               ${item.current_account_number || item.current_order_number ? `
                 <div class="col-span-2 text-indigo-700 font-mono">
                   <span class="text-slate-400">Л/С:</span> ${item.current_account_number || '—'} ${item.current_order_number ? `(зак. ${item.current_order_number})` : ''}
@@ -938,10 +992,15 @@ function renderWarehouse() {
               ${item.type_name}
             </td>
             <td class="px-4 py-3 text-sm">
-              <span class="status-badge cursor-pointer hover:opacity-85" style="background-color: ${item.status_bg}; color: ${item.status_text};" onclick="openEquipmentHistoryModal('${item.serial_number}')" title="Кликните для просмотра истории">
-                <span class="status-dot" style="background-color: ${item.status_color};"></span>
-                ${item.status_name}
-              </span>
+              <div class="flex flex-col items-start gap-1">
+                <span class="status-badge cursor-pointer hover:opacity-85" style="background-color: ${item.status_bg}; color: ${item.status_text};" onclick="openEquipmentHistoryModal('${item.serial_number}')" title="Кликните для просмотра истории">
+                  <span class="status-dot" style="background-color: ${item.status_color};"></span>
+                  ${item.status_name}
+                </span>
+                <span class="text-[10px] px-1.5 py-0.5 rounded font-semibold ${item.in_track_trace ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/70' : 'bg-slate-100 text-slate-400'}">
+                  T&amp;T: ${item.in_track_trace ? 'Да' : 'Нет'}
+                </span>
+              </div>
             </td>
             <td class="px-4 py-3 text-xs text-gray-600">
               ${locationLabel}
@@ -954,8 +1013,9 @@ function renderWarehouse() {
             <td class="px-4 py-3 text-xs text-slate-600 max-w-[200px]">
               ${item.comments ? `<span class="line-clamp-2" title="${item.comments}">${item.comments}</span>` : '<span class="text-gray-300">—</span>'}
             </td>
-            <td class="px-4 py-3 text-xs text-gray-400">
-              ${item.received_date}
+            <td class="px-4 py-3 text-xs text-gray-400 whitespace-nowrap">
+              <div>${item.received_date}</div>
+              ${item.receipt_doc_number ? `<div class="text-[11px] text-indigo-600 font-medium mt-0.5">${item.receipt_doc_number}${item.receipt_doc_date ? ` (${item.receipt_doc_date})` : ''}</div>` : ''}
             </td>
             <td class="px-4 py-3 text-sm text-right space-x-1 whitespace-nowrap">
               <button onclick="openEquipmentHistoryModal('${item.serial_number}')" class="p-1.5 text-slate-400 hover:text-indigo-600 rounded-lg hover:bg-indigo-50 transition" title="История перемещений">
@@ -1126,9 +1186,12 @@ function renderMovements() {
               ${m.type_name}
             </td>
             <td class="px-4 py-3 text-xs">
-              <span class="font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-800 border border-slate-200 whitespace-nowrap inline-block">
-                ${m.process_type}
-              </span>
+              <div class="flex flex-col items-start gap-1">
+                <span class="font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-800 border border-slate-200 whitespace-nowrap inline-block">
+                  ${m.process_type}
+                </span>
+                ${m.in_track_trace ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-semibold border border-emerald-200/70">Track &amp; Trace</span>` : ''}
+              </div>
             </td>
             <td class="px-4 py-3 text-xs text-slate-700 min-w-[180px]">
               ${m.from_location || m.to_location
@@ -1592,7 +1655,10 @@ function openEquipmentHistoryModal(sn) {
   document.getElementById("history-modal-sn").innerText = eq.serial_number;
   document.getElementById("history-modal-type").innerText = eq.type_name;
   document.getElementById("history-modal-imei").innerText = eq.imei || "—";
-  document.getElementById("history-modal-date").innerText = eq.received_date;
+  const docText = eq.receipt_doc_number
+    ? ` • Док: ${eq.receipt_doc_number}${eq.receipt_doc_date ? ` от ${eq.receipt_doc_date}` : ""}`
+    : "";
+  document.getElementById("history-modal-date").innerText = `${eq.received_date}${docText} • T&T: ${eq.in_track_trace ? "Да" : "Нет"}`;
   
   const statusEl = document.getElementById("history-modal-status");
   statusEl.style.backgroundColor = eq.status_bg;

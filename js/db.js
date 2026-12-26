@@ -328,7 +328,7 @@ class InventoryDatabase {
 
     if (type === "equipment") {
       filename = `equipment_warehouse_${new Date().toISOString().slice(0, 10)}.csv`;
-      rows.push(["Серийный номер (SN)", "IMEI", "Наименование ТМЦ", "Статус", "Склад", "Дата оприходования", "Лицевой счет", "Номер заказа", "Ответственный сотрудник", "Комментарии", "Последнее обновление"]);
+      rows.push(["Серийный номер (SN)", "IMEI", "Наименование ТМЦ", "Статус", "Склад", "Дата оприходования", "Документ поступления", "Дата документа", "Track & Trace", "Лицевой счет", "Номер заказа", "Ответственный сотрудник", "Комментарии", "Последнее обновление"]);
       const list = this.getEquipmentWithDetails();
       list.forEach(item => {
         rows.push([
@@ -338,6 +338,9 @@ class InventoryDatabase {
           `"${item.status_name || ""}"`,
           `"${item.warehouse_name || ""}"`,
           `"${item.received_date || ""}"`,
+          `"${item.receipt_doc_number || ""}"`,
+          `"${item.receipt_doc_date || ""}"`,
+          item.in_track_trace ? "Да" : "Нет",
           `"${item.current_account_number || ""}"`,
           `"${item.current_order_number || ""}"`,
           `"${item.employee_name || ""}"`,
@@ -347,7 +350,7 @@ class InventoryDatabase {
       });
     } else if (type === "movements") {
       filename = `movements_archive_${new Date().toISOString().slice(0, 10)}.csv`;
-      rows.push(["ID", "SN Оборудования", "Наименование ТМЦ", "Операция", "Дата и время", "Откуда", "Куда / Кому", "Сотрудник / Инициатор", "Лицевой счет", "Номер заказа", "Отработано", "Примечание"]);
+      rows.push(["ID", "SN Оборудования", "Наименование ТМЦ", "Операция", "Дата и время", "Откуда", "Куда / Кому", "Track & Trace", "Сотрудник / Инициатор", "Лицевой счет", "Номер заказа", "Отработано", "Примечание"]);
       const list = this.getMovementsWithDetails();
       list.forEach(m => {
         rows.push([
@@ -358,6 +361,7 @@ class InventoryDatabase {
           `"${m.movement_datetime || ""}"`,
           `"${m.from_location || ""}"`,
           `"${m.to_location || ""}"`,
+          m.in_track_trace ? "Да" : "Нет",
           `"${m.employee_name || ""}"`,
           `"${m.account_number || ""}"`,
           `"${m.order_number || ""}"`,
@@ -689,6 +693,9 @@ class InventoryDatabase {
     const statusId = Number(record.status_id) || 1;
     const imei = record.imei ? String(record.imei).trim() : null;
     const receivedDate = record.received_date || new Date().toISOString().slice(0, 10);
+    const receiptDocNumber = record.receipt_doc_number ? String(record.receipt_doc_number).trim() : null;
+    const receiptDocDate = record.receipt_doc_date ? String(record.receipt_doc_date).trim() : null;
+    const inTrackTrace = Boolean(record.in_track_trace);
     const warehouseName = (record.warehouse_name || "Основной склад").trim();
     const comments = (movementNotes || record.comments || "").trim();
 
@@ -704,6 +711,9 @@ class InventoryDatabase {
         status_id: statusId,
         warehouse_name: warehouseName,
         received_date: receivedDate,
+        receipt_doc_number: receiptDocNumber || null,
+        receipt_doc_date: receiptDocDate || null,
+        in_track_trace: inTrackTrace,
         current_account_number: record.current_account_number || null,
         current_order_number: record.current_order_number || null,
         current_employee_id: record.current_employee_id ? Number(record.current_employee_id) : null,
@@ -717,6 +727,7 @@ class InventoryDatabase {
     this.data.equipment.push(eqData);
 
     if (createMovement) {
+      const docPart = receiptDocNumber ? ` (док. ${receiptDocNumber}${receiptDocDate ? ` от ${receiptDocDate}` : ""})` : "";
       const { data: movData, error: movErr, status: movStatus } = await client
         .from("movements")
         .insert({
@@ -730,8 +741,9 @@ class InventoryDatabase {
           order_number: record.current_order_number || null,
           has_name: true,
           has_imei: Boolean(imei),
+          in_track_trace: inTrackTrace,
           is_processed: true,
-          notes: comments || "Первичное оприходование в систему"
+          notes: (comments || "Первичное оприходование в систему") + docPart
         })
         .select()
         .single();
@@ -806,16 +818,39 @@ class InventoryDatabase {
   // Бизнес-логика выполнения операционных форм (с логированием маршрута)
   // --------------------------------------------------------------------------
   async performIssue(data) {
-    const { serial_number, employee_id, datetime, notes } = data;
+    const { serial_number, employee_id, datetime, notes, transfer_type, in_track_trace } = data;
     const eq = this.getEquipmentBySN(serial_number);
     if (!eq) throw new Error(`Оборудование ${serial_number} не найдено.`);
-    const emp = this.getEmployeeById(employee_id);
-    if (!emp) throw new Error("Сотрудник не выбран или не найден.");
+
+    const isFullTransfer = transfer_type === "Полная передача";
+    const emp = employee_id ? this.getEmployeeById(employee_id) : null;
+    if (!isFullTransfer && !emp) {
+      throw new Error("Сотрудник не выбран или не найден.");
+    }
 
     const fromLocation = this._describeCurrentLocation(eq);
-    const toLocation = `Сотрудник: ${emp.full_name}`;
-    const statusIssued = this.getStatusByName("выдано сотруднику") || { id: 3 };
     const cleanNotes = (notes || "").trim();
+    const trackTraceFlag = Boolean(in_track_trace);
+
+    let targetStatus = null;
+    let toLocation = "";
+    let processType = "Выдача";
+    let nextEmployeeId = null;
+
+    if (isFullTransfer) {
+      targetStatus = this.getStatusByName("полная передача");
+      if (!targetStatus) {
+        targetStatus = await this.addStatus("полная передача", "#8B5CF6");
+      }
+      processType = "Полная передача";
+      toLocation = emp ? `Полная передача (${emp.full_name})` : "Полная передача";
+      nextEmployeeId = null;
+    } else {
+      targetStatus = this.getStatusByName("выдано сотруднику") || { id: 3 };
+      processType = "Выдача";
+      toLocation = `Сотрудник: ${emp.full_name}`;
+      nextEmployeeId = emp.id;
+    }
 
     this._setSyncStatus("saving");
     const client = this._getWriteClient();
@@ -823,11 +858,12 @@ class InventoryDatabase {
     const { data: eqData, error: eqErr, status: eqStatus } = await client
       .from("equipment")
       .update({
-        status_id: statusIssued.id,
-        current_employee_id: emp.id,
+        status_id: targetStatus.id,
+        current_employee_id: nextEmployeeId,
         warehouse_name: null,
         current_account_number: null,
         current_order_number: null,
+        in_track_trace: trackTraceFlag,
         comments: cleanNotes || eq.comments || "",
         updated_at: new Date().toISOString()
       })
@@ -841,17 +877,18 @@ class InventoryDatabase {
       .from("movements")
       .insert({
         equipment_sn: eq.serial_number,
-        process_type: "Выдача",
+        process_type: processType,
         movement_datetime: datetime || new Date().toISOString().replace("T", " ").slice(0, 16),
         from_location: fromLocation,
         to_location: toLocation,
-        employee_id: emp.id,
+        employee_id: emp ? emp.id : null,
         account_number: null,
         order_number: null,
         has_name: true,
         has_imei: Boolean(eq.imei),
+        in_track_trace: trackTraceFlag,
         is_processed: true,
-        notes: cleanNotes || `Выдано сотруднику ${emp.full_name}`
+        notes: cleanNotes || (isFullTransfer ? toLocation : `Выдано сотруднику ${emp.full_name}`)
       })
       .select()
       .single();
@@ -1074,7 +1111,9 @@ class InventoryDatabase {
   // Аналитика и KPI для Дашборда
   // --------------------------------------------------------------------------
   getDashboardAnalytics() {
-    const equipment = this.getEquipmentWithDetails();
+    const allEquipment = this.getEquipmentWithDetails();
+    // Оборудование со статусом "полная передача" не отображается в дашборде как в наличии
+    const equipment = allEquipment.filter(item => (item.status_name || "").toLowerCase() !== "полная передача");
     const statuses = this.getStatuses();
 
     const kpis = {
