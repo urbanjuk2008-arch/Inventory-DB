@@ -200,9 +200,47 @@ body.editor-enabled .view-only {
   ring-color: #EF4444 !important;
 }
 
+/* Защита от вылезания полей за границы сетки на iOS Safari */
+.grid > * {
+  min-width: 0;
+}
+
+input, select, textarea {
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+input[type="date"],
+input[type="datetime-local"],
+input[type="time"] {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  background-color: #ffffff;
+  text-align: left;
+  line-height: 1.4;
+}
+
+input:disabled,
+select:disabled,
+textarea:disabled {
+  background-color: #f8fafc !important;
+  color: #64748b !important;
+  opacity: 0.85;
+  -webkit-text-fill-color: #64748b;
+}
+
 /* Адаптивные сенсорные элементы управления на смартфонах */
 @media (max-width: 640px) {
-  input, select, textarea, button {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="color"]),
+  select,
+  textarea,
+  button {
     font-size: 16px !important; /* Предотвращает нежелательный автозум в iOS Safari */
   }
 }
