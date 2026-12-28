@@ -5,7 +5,7 @@
  * Запись/обновление/удаление защищены RLS по заголовку x-editor-pin.
  */
 
-const APP_VERSION = "v1.3.0";
+const APP_VERSION = "v1.3.1";
 window.APP_VERSION = APP_VERSION;
 
 const SUPABASE_URL = "https://rzjliungudkglppduhcc.supabase.co";

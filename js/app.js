@@ -161,10 +161,13 @@ function syncThemeUI() {
 // 0.1 Режим редактора (Имя + PIN в sessionStorage) / Режим просмотра
 // ----------------------------------------------------------------------------
 function populateEditorsDatalist() {
-  const dl = document.getElementById("datalist-editors");
-  if (!dl) return;
+  const sel = document.getElementById("input-editor-name");
+  if (!sel) return;
+  const currentVal = sel.value;
   const editors = window.db.getEditors();
-  dl.innerHTML = editors.map(ed => `<option value="${ed.name}"></option>`).join("");
+  sel.innerHTML = `<option value="">-- Выберите редактора --</option>` +
+    editors.map(ed => `<option value="${escapeAttr(ed.name)}">${ed.name}</option>`).join("");
+  if (currentVal) sel.value = currentVal;
 }
 
 function syncEditorModeUI() {
@@ -210,13 +213,13 @@ function syncEditorModeUI() {
 function openEditorPinModal() {
   populateEditorsDatalist();
   const modal = document.getElementById("modal-editor-pin");
-  const nameInput = document.getElementById("input-editor-name");
+  const nameSelect = document.getElementById("input-editor-name");
   const pinInput = document.getElementById("input-editor-pin");
   if (modal) modal.classList.remove("hidden");
   if (pinInput) pinInput.value = "";
-  if (nameInput) {
-    nameInput.value = "";
-    setTimeout(() => nameInput.focus(), 50);
+  if (nameSelect) {
+    nameSelect.value = "";
+    setTimeout(() => nameSelect.focus(), 50);
   }
 }
 
@@ -1786,6 +1789,11 @@ async function toggleMovementProcessedState(id) {
 // 6. Настройки и Справочники
 // ----------------------------------------------------------------------------
 function initSettings() {
+  const btnThemeLight = document.getElementById("btn-theme-light");
+  const btnThemeDark = document.getElementById("btn-theme-dark");
+  if (btnThemeLight) btnThemeLight.addEventListener("click", () => setUITheme("light"));
+  if (btnThemeDark) btnThemeDark.addEventListener("click", () => setUITheme("dark"));
+
   const formEmp = document.getElementById("form-add-employee");
   if (formEmp) {
     formEmp.addEventListener("submit", async (e) => {

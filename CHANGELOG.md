@@ -1,6 +1,12 @@
-# Changelog & AI Handoff Summary — Current Version: `v1.3.0`
+# Changelog & AI Handoff Summary — Current Version: `v1.3.1`
 
 > **Versioning Policy (SemVer):** Every future code/bugfix release must bump `APP_VERSION` in `js/db.js` (`v1.3.1` for fixes, `v1.4.0` for new features) and document all changes under that version in `CHANGELOG.md`.
+
+---
+
+## `v1.3.1` — Editor Dropdown Select & Safari Cache/Theme Fix
+- Replaced `#input-editor-name` text input + datalist with a `<select id="input-editor-name">` dropdown populated from active `editors`.
+- Added `?v=1.3.1` cache-busting query strings on `css/custom.css`, `js/db.js`, and `js/app.js` in `index.html` so Safari loads fresh JS/CSS immediately (fixing theme toggle and batch mode toggle in Safari), plus explicit `addEventListener` bindings for `#btn-theme-light` / `#btn-theme-dark` and `!important` on `html.dark body`.
 
 ---
 
