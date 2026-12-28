@@ -1,16 +1,38 @@
 /**
- * app.js — Главный контроллер пользовательского интерфейса
- * Поддерживает адаптивные карточки для смартфонов (без горизонтального скролла) и таблицы для десктопа.
+ * app.js — Главный контроллер пользовательского интерфейса (v1.3.0)
  */
+
+const INFLOW_DRAFT_KEY = "draft_inflow_form";
+const UI_THEME_KEY = "ui_theme";
+
 let statusChartInstance = null;
+let inflowMode = "single"; // "single" | "batch"
+let batchRows = [{ serial_number: "", imei: "" }];
+let warehouseCurrentPage = 1;
+
 // Инициализация при загрузке страницы
 document.addEventListener("DOMContentLoaded", async () => {
+  const verEl = document.getElementById("app-version-badge");
+  if (verEl) verEl.textContent = window.APP_VERSION || "v1.3.0";
+
+  syncThemeUI();
+
   window.db.onSyncStatusChange = updateSyncStatusBadge;
   window.db.onPinInvalidated = () => {
     syncEditorModeUI();
     renderAllViews();
     showToast("Неверный PIN-код редактора", "error");
   };
+
+  window.addEventListener("offline", () => {
+    updateSyncStatusBadge("offline");
+    showToast("Потеряно соединение с интернетом. Изменения не смогут сохраниться до восстановления сети.", "error");
+  });
+
+  window.addEventListener("online", () => {
+    updateSyncStatusBadge(window.db.syncStatus === "offline" ? "synced" : window.db.syncStatus);
+    showToast("Соединение с интернетом восстановлено", "info");
+  });
 
   initEditorModeUI();
   initIcons();
@@ -21,6 +43,11 @@ document.addEventListener("DOMContentLoaded", async () => {
   initSettings();
   initQuickModals();
   setTodayDates();
+  restoreInflowDraftIfExists();
+
+  if (navigator.onLine === false) {
+    updateSyncStatusBadge("offline");
+  }
 
   const btnRefresh = document.getElementById("btn-refresh-data");
   if (btnRefresh) {
@@ -32,6 +59,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   try {
     await window.db.init();
     renderAllViews();
+    populateEditorsDatalist();
   } catch (err) {
     showToast("Ошибка подключения к Supabase: " + err.message, "error");
   }
@@ -43,6 +71,7 @@ function renderAllViews() {
   renderMovements();
   renderSettings();
   refreshFormDropdowns();
+  populateEditorsDatalist();
   initIcons();
 }
 
@@ -52,6 +81,9 @@ function updateSyncStatusBadge(status) {
   if (status === "saving") {
     badge.className = "inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200/80";
     badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span><span class="hidden lg:inline">Сохранение...</span>`;
+  } else if (status === "offline") {
+    badge.className = "inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-300";
+    badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-rose-600 animate-pulse"></span><span class="hidden lg:inline">Ошибка сети</span>`;
   } else if (status === "error") {
     badge.className = "inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200/80";
     badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-rose-500"></span><span class="hidden lg:inline">Ошибка</span>`;
@@ -79,21 +111,78 @@ function initIcons() {
   }
 }
 
+function setButtonLoading(btn, isLoading, loadingText = "Сохранение...") {
+  if (!btn) return;
+  if (isLoading) {
+    btn.dataset.origHtml = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = `<i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i> <span>${loadingText}</span>`;
+    initIcons();
+  } else {
+    btn.disabled = false;
+    if (btn.dataset.origHtml) {
+      btn.innerHTML = btn.dataset.origHtml;
+      delete btn.dataset.origHtml;
+      initIcons();
+    }
+  }
+}
+
 // ----------------------------------------------------------------------------
-// 0. Режим редактора (PIN-код в sessionStorage) / Режим просмотра
+// 0. Тема оформления (Светлая / Тёмная)
 // ----------------------------------------------------------------------------
+function setUITheme(theme) {
+  const clean = theme === "dark" ? "dark" : "light";
+  localStorage.setItem(UI_THEME_KEY, clean);
+  if (clean === "dark") {
+    document.documentElement.classList.add("dark");
+  } else {
+    document.documentElement.classList.remove("dark");
+  }
+  syncThemeUI();
+}
+
+function syncThemeUI() {
+  const isDark = document.documentElement.classList.contains("dark");
+  const btnLight = document.getElementById("btn-theme-light");
+  const btnDark = document.getElementById("btn-theme-dark");
+  if (btnLight && btnDark) {
+    if (isDark) {
+      btnDark.className = "px-3.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 bg-indigo-600 text-white shadow-2xs";
+      btnLight.className = "px-3.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 text-slate-500 hover:text-slate-800";
+    } else {
+      btnLight.className = "px-3.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 bg-white text-indigo-600 shadow-2xs";
+      btnDark.className = "px-3.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 text-slate-600 hover:text-indigo-600";
+    }
+  }
+}
+
+// ----------------------------------------------------------------------------
+// 0.1 Режим редактора (Имя + PIN в sessionStorage) / Режим просмотра
+// ----------------------------------------------------------------------------
+function populateEditorsDatalist() {
+  const dl = document.getElementById("datalist-editors");
+  if (!dl) return;
+  const editors = window.db.getEditors();
+  dl.innerHTML = editors.map(ed => `<option value="${ed.name}"></option>`).join("");
+}
+
 function syncEditorModeUI() {
   const isEditor = window.db.isEditorMode();
+  const editorName = window.db.getEditorName();
   const statusText = document.getElementById("admin-mode-status-text");
+  const headerName = document.getElementById("header-editor-name");
   const migrationCard = document.getElementById("local-migration-card");
 
   if (isEditor) {
     document.body.classList.add("editor-enabled", "admin-enabled");
+    if (headerName) headerName.textContent = `Редактор: ${editorName}`;
     if (statusText) {
-      statusText.innerHTML = `<span class="text-emerald-600 font-bold flex items-center gap-1.5"><i data-lucide="unlock" class="w-4 h-4"></i> РЕЖИМ РЕДАКТОРА (Правка разрешена)</span>`;
+      statusText.innerHTML = `<span class="text-emerald-600 font-bold flex items-center gap-1.5"><i data-lucide="unlock" class="w-4 h-4"></i> РЕЖИМ РЕДАКТОРА (${editorName})</span>`;
     }
   } else {
     document.body.classList.remove("editor-enabled", "admin-enabled");
+    if (headerName) headerName.textContent = "";
     if (statusText) {
       statusText.innerHTML = `<span class="text-slate-500 font-medium flex items-center gap-1.5"><i data-lucide="lock" class="w-4 h-4"></i> ТОЛЬКО ПРОСМОТР</span>`;
     }
@@ -107,7 +196,6 @@ function syncEditorModeUI() {
     }
   }
 
-  // Блокируем отправку форм операций в режиме просмотра
   ["form-inflow", "form-issue", "form-install", "form-return"].forEach(formId => {
     const form = document.getElementById(formId);
     if (!form) return;
@@ -120,12 +208,15 @@ function syncEditorModeUI() {
 }
 
 function openEditorPinModal() {
+  populateEditorsDatalist();
   const modal = document.getElementById("modal-editor-pin");
-  const input = document.getElementById("input-editor-pin");
+  const nameInput = document.getElementById("input-editor-name");
+  const pinInput = document.getElementById("input-editor-pin");
   if (modal) modal.classList.remove("hidden");
-  if (input) {
-    input.value = "";
-    setTimeout(() => input.focus(), 50);
+  if (pinInput) pinInput.value = "";
+  if (nameInput) {
+    nameInput.value = "";
+    setTimeout(() => nameInput.focus(), 50);
   }
 }
 
@@ -148,17 +239,22 @@ function initEditorModeUI() {
   if (btnClose && modal) btnClose.addEventListener("click", () => modal.classList.add("hidden"));
 
   if (formPin) {
-    formPin.addEventListener("submit", (e) => {
+    formPin.addEventListener("submit", async (e) => {
       e.preventDefault();
+      const submitBtn = document.getElementById("btn-submit-editor-login");
+      setButtonLoading(submitBtn, true, "Проверка...");
       try {
-        const input = document.getElementById("input-editor-pin");
-        window.db.setEditorPin(input.value.trim());
+        const nameVal = document.getElementById("input-editor-name").value.trim();
+        const pinVal = document.getElementById("input-editor-pin").value.trim();
+        const canonicalName = await window.db.loginEditor(nameVal, pinVal);
         if (modal) modal.classList.add("hidden");
         syncEditorModeUI();
         renderAllViews();
-        showToast("Режим редактора активирован", "success");
+        showToast(`Добро пожаловать, ${canonicalName}! Режим редактора активирован.`, "success");
       } catch (err) {
         showToast(err.message, "error");
+      } finally {
+        setButtonLoading(submitBtn, false);
       }
     });
   }
@@ -169,45 +265,37 @@ function initEditorModeUI() {
 // ----------------------------------------------------------------------------
 // 1. Навигация по табам (Десктоп + Мобильный таб-бар)
 // ----------------------------------------------------------------------------
-function initNavigation() {
+function switchMainTab(targetId) {
   const allNavLinks = document.querySelectorAll(".nav-link, .mobile-nav-link");
   const tabPanes = document.querySelectorAll(".tab-pane");
 
+  allNavLinks.forEach(l => {
+    if (l.getAttribute("data-tab") === targetId) l.classList.add("active");
+    else l.classList.remove("active");
+  });
+
+  tabPanes.forEach(pane => {
+    pane.classList.remove("active");
+    if (pane.id === targetId) pane.classList.add("active");
+  });
+
+  window.scrollTo({ top: 0, behavior: "smooth" });
+
+  if (targetId === "tab-dashboard") renderDashboard();
+  else if (targetId === "tab-warehouse") renderWarehouse();
+  else if (targetId === "tab-movements") renderMovements();
+  else if (targetId === "tab-operations") refreshFormDropdowns();
+  else if (targetId === "tab-settings") renderSettings();
+
+  initIcons();
+}
+
+function initNavigation() {
+  const allNavLinks = document.querySelectorAll(".nav-link, .mobile-nav-link");
   allNavLinks.forEach(link => {
-    link.addEventListener("click", async (e) => {
+    link.addEventListener("click", (e) => {
       e.preventDefault();
-      const targetId = link.getAttribute("data-tab");
-
-      allNavLinks.forEach(l => {
-        if (l.getAttribute("data-tab") === targetId) {
-          l.classList.add("active");
-        } else {
-          l.classList.remove("active");
-        }
-      });
-
-      tabPanes.forEach(pane => {
-        pane.classList.remove("active");
-        if (pane.id === targetId) {
-          pane.classList.add("active");
-        }
-      });
-
-      window.scrollTo({ top: 0, behavior: "smooth" });
-
-      if (targetId === "tab-dashboard") {
-        renderDashboard();
-      } else if (targetId === "tab-warehouse") {
-        renderWarehouse();
-      } else if (targetId === "tab-movements") {
-        renderMovements();
-      } else if (targetId === "tab-operations") {
-        refreshFormDropdowns();
-      } else if (targetId === "tab-settings") {
-        renderSettings();
-      }
-
-      initIcons();
+      switchMainTab(link.getAttribute("data-tab"));
     });
   });
 }
@@ -225,10 +313,39 @@ function setTodayDates() {
 }
 
 // ----------------------------------------------------------------------------
-// 2. Дашборд (Свод)
+// 2. Дашборд (Свод) + Кликабельные KPI
 // ----------------------------------------------------------------------------
 function initDashboard() {
   renderDashboard();
+}
+
+function openWarehouseWithPreset(preset) {
+  switchMainTab("tab-warehouse");
+  const statusSelect = document.getElementById("filter-warehouse-status");
+  const searchInput = document.getElementById("search-warehouse");
+  const typeSelect = document.getElementById("filter-warehouse-type");
+  const empSelect = document.getElementById("filter-warehouse-employee");
+  const docSelect = document.getElementById("filter-warehouse-doc");
+
+  if (searchInput) searchInput.value = "";
+  if (typeSelect) typeSelect.value = "";
+  if (empSelect) empSelect.value = "";
+  if (docSelect) docSelect.value = "";
+
+  if (statusSelect) {
+    if (preset === "search_dz") {
+      statusSelect.value = "__search_dz__";
+    } else {
+      const targetName =
+        preset === "warehouse" ? "на складе" :
+        preset === "employee" ? "выдано сотруднику" :
+        preset === "written_off" ? "списано" : "";
+      const st = window.db.getStatusByName(targetName);
+      statusSelect.value = st ? String(st.id) : "";
+    }
+  }
+  warehouseCurrentPage = 1;
+  renderWarehouse();
 }
 
 function renderDashboard() {
@@ -377,49 +494,278 @@ function renderRecentMovements(movements) {
 }
 
 function filterWarehouseByEmployee(empId) {
-  document.querySelector('[data-tab="tab-warehouse"]').click();
+  switchMainTab("tab-warehouse");
   const select = document.getElementById("filter-warehouse-employee");
   if (select) {
     select.value = empId;
+    warehouseCurrentPage = 1;
     renderWarehouse();
   }
 }
 
 // ----------------------------------------------------------------------------
-// 3. Хаб операционных форм
+// 3. Хаб операционных форм + Массовый приход + Черновик
 // ----------------------------------------------------------------------------
-function initForms() {
-  refreshFormDropdowns();
-
+function switchOperationSubtab(targetFormId) {
   const formTabs = document.querySelectorAll(".form-subtab-btn");
-  formTabs.forEach(btn => {
-    btn.addEventListener("click", () => {
-      const targetForm = btn.getAttribute("data-form");
-      formTabs.forEach(b => {
-        b.classList.remove("active", "border-indigo-600", "text-indigo-600", "bg-indigo-50/50");
-        b.classList.add("border-transparent", "text-gray-500");
-      });
-      btn.classList.add("active", "border-indigo-600", "text-indigo-600", "bg-indigo-50/50");
-      btn.classList.remove("border-transparent", "text-gray-500");
+  formTabs.forEach(b => {
+    if (b.getAttribute("data-form") === targetFormId) {
+      b.classList.add("active", "border-indigo-600", "text-indigo-600", "bg-indigo-50/50");
+      b.classList.remove("border-transparent", "text-gray-500");
+    } else {
+      b.classList.remove("active", "border-indigo-600", "text-indigo-600", "bg-indigo-50/50");
+      b.classList.add("border-transparent", "text-gray-500");
+    }
+  });
 
-      document.querySelectorAll(".form-container").forEach(f => f.classList.add("hidden"));
-      const targetEl = document.getElementById(targetForm);
-      if (targetEl) targetEl.classList.remove("hidden");
+  document.querySelectorAll(".form-container").forEach(f => f.classList.add("hidden"));
+  const targetEl = document.getElementById(targetFormId);
+  if (targetEl) targetEl.classList.remove("hidden");
+  refreshFormDropdowns();
+}
 
-      refreshFormDropdowns();
+function setInflowMode(mode) {
+  inflowMode = mode === "batch" ? "batch" : "single";
+  const btnSingle = document.getElementById("btn-inflow-mode-single");
+  const btnBatch = document.getElementById("btn-inflow-mode-batch");
+  const singleFields = document.getElementById("inflow-single-fields");
+  const batchFields = document.getElementById("inflow-batch-fields");
+  const snInput = document.getElementById("inflow-sn");
+
+  if (inflowMode === "batch") {
+    if (btnBatch) btnBatch.className = "inflow-mode-btn active px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-indigo-600 shadow-2xs transition";
+    if (btnSingle) btnSingle.className = "inflow-mode-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-indigo-600 transition";
+    if (singleFields) singleFields.classList.add("hidden");
+    if (batchFields) batchFields.classList.remove("hidden");
+    if (snInput) snInput.required = false;
+    renderBatchRows();
+  } else {
+    if (btnSingle) btnSingle.className = "inflow-mode-btn active px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-indigo-600 shadow-2xs transition";
+    if (btnBatch) btnBatch.className = "inflow-mode-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-indigo-600 transition";
+    if (singleFields) singleFields.classList.remove("hidden");
+    if (batchFields) batchFields.classList.add("hidden");
+    if (snInput) snInput.required = true;
+  }
+}
+
+function renderBatchRows() {
+  const tbody = document.getElementById("inflow-batch-rows");
+  const countEl = document.getElementById("inflow-batch-count");
+  if (!tbody) return;
+
+  if (batchRows.length === 0) {
+    batchRows = [{ serial_number: "", imei: "" }];
+  }
+
+  const validCount = batchRows.filter(r => r.serial_number && r.serial_number.trim()).length;
+  if (countEl) countEl.textContent = `Позиций: ${validCount}`;
+
+  const isEditor = window.db.isEditorMode();
+  tbody.innerHTML = batchRows.map((row, idx) => `
+    <tr class="border-b border-slate-100 last:border-0">
+      <td class="px-3 py-1.5 text-xs text-slate-400 font-mono">${idx + 1}</td>
+      <td class="px-2 py-1.5">
+        <input type="text" data-batch-idx="${idx}" data-batch-field="serial_number" value="${escapeAttr(row.serial_number)}" ${!isEditor ? "disabled" : ""} placeholder="Серийный номер" class="batch-row-input w-full px-2.5 py-1.5 text-xs font-mono rounded-lg border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+      </td>
+      <td class="px-2 py-1.5">
+        <input type="text" data-batch-idx="${idx}" data-batch-field="imei" value="${escapeAttr(row.imei)}" ${!isEditor ? "disabled" : ""} placeholder="IMEI (необяз.)" class="batch-row-input w-full px-2.5 py-1.5 text-xs font-mono rounded-lg border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+      </td>
+      <td class="px-2 py-1.5 text-right">
+        <button type="button" onclick="removeBatchRow(${idx})" class="editor-only p-1 text-slate-400 hover:text-rose-600 rounded transition" title="Удалить строку">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </td>
+    </tr>
+  `).join("");
+
+  tbody.querySelectorAll(".batch-row-input").forEach(inp => {
+    inp.addEventListener("input", () => {
+      const i = Number(inp.getAttribute("data-batch-idx"));
+      const f = inp.getAttribute("data-batch-field");
+      if (batchRows[i]) {
+        batchRows[i][f] = inp.value;
+        const cnt = batchRows.filter(r => r.serial_number && r.serial_number.trim()).length;
+        if (countEl) countEl.textContent = `Позиций: ${cnt}`;
+        saveInflowDraft();
+      }
     });
   });
 
-  // Форма 1: Оприходование
+  initIcons();
+}
+
+function escapeAttr(val) {
+  return String(val || "").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+}
+
+function addBatchRow() {
+  batchRows.push({ serial_number: "", imei: "" });
+  renderBatchRows();
+  saveInflowDraft();
+}
+
+function removeBatchRow(idx) {
+  if (batchRows.length <= 1) {
+    batchRows = [{ serial_number: "", imei: "" }];
+  } else {
+    batchRows.splice(idx, 1);
+  }
+  renderBatchRows();
+  saveInflowDraft();
+}
+
+function parseBatchPasteText(text) {
+  const lines = String(text || "").split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  const parsed = [];
+  lines.forEach(line => {
+    const parts = line.split(/[;\t,\s]+/).map(p => p.trim()).filter(Boolean);
+    if (parts.length > 0) {
+      parsed.push({
+        serial_number: parts[0],
+        imei: parts[1] || ""
+      });
+    }
+  });
+  return parsed;
+}
+
+function saveInflowDraft() {
+  try {
+    const draft = {
+      mode: inflowMode,
+      date: document.getElementById("inflow-date")?.value || "",
+      type_id: document.getElementById("inflow-type")?.value || "",
+      operator: document.getElementById("inflow-operator")?.value || "",
+      warehouse: document.getElementById("inflow-warehouse")?.value || "Основной склад",
+      status_id: document.getElementById("inflow-status")?.value || "",
+      doc_number: document.getElementById("inflow-doc-number")?.value || "",
+      doc_date: document.getElementById("inflow-doc-date")?.value || "",
+      track_trace: Boolean(document.getElementById("inflow-track-trace")?.checked),
+      sn: document.getElementById("inflow-sn")?.value || "",
+      imei: document.getElementById("inflow-imei")?.value || "",
+      notes: document.getElementById("inflow-notes")?.value || "",
+      batch_paste: document.getElementById("inflow-batch-paste")?.value || "",
+      batch_rows: batchRows
+    };
+    const hasContent = draft.sn.trim() || draft.imei.trim() || draft.doc_number.trim() || draft.notes.trim() || draft.batch_paste.trim() || batchRows.some(r => r.serial_number.trim());
+    if (hasContent) {
+      localStorage.setItem(INFLOW_DRAFT_KEY, JSON.stringify(draft));
+    }
+  } catch (e) {}
+}
+
+function clearInflowDraft() {
+  localStorage.removeItem(INFLOW_DRAFT_KEY);
+  const banner = document.getElementById("inflow-draft-banner");
+  if (banner) banner.classList.add("hidden");
+}
+
+function restoreInflowDraftIfExists() {
+  try {
+    const raw = localStorage.getItem(INFLOW_DRAFT_KEY);
+    if (!raw) return;
+    const d = JSON.parse(raw);
+    if (!d || typeof d !== "object") return;
+
+    if (d.date) document.getElementById("inflow-date").value = d.date;
+    if (d.type_id) document.getElementById("inflow-type").value = d.type_id;
+    if (d.operator !== undefined) document.getElementById("inflow-operator").value = d.operator;
+    if (d.warehouse) document.getElementById("inflow-warehouse").value = d.warehouse;
+    if (d.status_id) document.getElementById("inflow-status").value = d.status_id;
+    if (d.doc_number !== undefined) document.getElementById("inflow-doc-number").value = d.doc_number;
+    if (d.doc_date !== undefined) document.getElementById("inflow-doc-date").value = d.doc_date;
+    if (document.getElementById("inflow-track-trace")) document.getElementById("inflow-track-trace").checked = Boolean(d.track_trace);
+    if (d.sn !== undefined) document.getElementById("inflow-sn").value = d.sn;
+    if (d.imei !== undefined) document.getElementById("inflow-imei").value = d.imei;
+    if (d.notes !== undefined) document.getElementById("inflow-notes").value = d.notes;
+    if (d.batch_paste !== undefined) document.getElementById("inflow-batch-paste").value = d.batch_paste;
+    if (Array.isArray(d.batch_rows) && d.batch_rows.length > 0) {
+      batchRows = d.batch_rows;
+    }
+    setInflowMode(d.mode || "single");
+    const banner = document.getElementById("inflow-draft-banner");
+    if (banner) banner.classList.remove("hidden");
+  } catch (e) {}
+}
+
+function initForms() {
+  refreshFormDropdowns();
+
+  document.querySelectorAll(".form-subtab-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      switchOperationSubtab(btn.getAttribute("data-form"));
+    });
+  });
+
+  // Переключатели Формы 1 (Поштучно / Массово)
+  const btnModeSingle = document.getElementById("btn-inflow-mode-single");
+  const btnModeBatch = document.getElementById("btn-inflow-mode-batch");
+  if (btnModeSingle) btnModeSingle.addEventListener("click", () => { setInflowMode("single"); saveInflowDraft(); });
+  if (btnModeBatch) btnModeBatch.addEventListener("click", () => { setInflowMode("batch"); saveInflowDraft(); });
+
+  const btnAddRow = document.getElementById("btn-add-batch-row");
+  if (btnAddRow) btnAddRow.addEventListener("click", addBatchRow);
+
+  const btnParsePaste = document.getElementById("btn-parse-batch-paste");
+  if (btnParsePaste) {
+    btnParsePaste.addEventListener("click", () => {
+      const text = document.getElementById("inflow-batch-paste").value;
+      const parsed = parseBatchPasteText(text);
+      if (parsed.length === 0) {
+        showToast("Не найдено строк для распознавания", "info");
+        return;
+      }
+      const existingNonEmpty = batchRows.filter(r => r.serial_number && r.serial_number.trim());
+      batchRows = [...existingNonEmpty, ...parsed];
+      renderBatchRows();
+      saveInflowDraft();
+      showToast(`Распознано позиций: ${parsed.length}`, "success");
+    });
+  }
+
+  const pasteArea = document.getElementById("inflow-batch-paste");
+  if (pasteArea) {
+    pasteArea.addEventListener("input", () => {
+      const parsed = parseBatchPasteText(pasteArea.value);
+      const countEl = document.getElementById("inflow-batch-count");
+      const existingValid = batchRows.filter(r => r.serial_number && r.serial_number.trim()).length;
+      if (countEl && existingValid === 0) {
+        countEl.textContent = `Распознано из текста: ${parsed.length}`;
+      }
+      saveInflowDraft();
+    });
+  }
+
+  const btnClearDraft = document.getElementById("btn-clear-inflow-draft");
+  if (btnClearDraft) {
+    btnClearDraft.addEventListener("click", () => {
+      clearInflowDraft();
+      document.getElementById("form-inflow").reset();
+      document.getElementById("inflow-warehouse").value = "Основной склад";
+      batchRows = [{ serial_number: "", imei: "" }];
+      setInflowMode("single");
+      setTodayDates();
+      showToast("Черновик очищен", "info");
+    });
+  }
+
+  // Автосохранение черновика при изменении полей Формы 1
   const formInflow = document.getElementById("form-inflow");
   if (formInflow) {
+    formInflow.querySelectorAll("input, select, textarea").forEach(el => {
+      el.addEventListener("input", saveInflowDraft);
+      el.addEventListener("change", saveInflowDraft);
+    });
+
     formInflow.addEventListener("submit", async (e) => {
       e.preventDefault();
+      const submitBtn = document.getElementById("inflow-submit-btn");
+      setButtonLoading(submitBtn, true);
+
       try {
-        const sn = document.getElementById("inflow-sn").value.trim();
-        const imei = document.getElementById("inflow-imei").value.trim();
         const typeId = document.getElementById("inflow-type").value;
         const statusId = document.getElementById("inflow-status").value;
+        const operator = document.getElementById("inflow-operator").value;
         const warehouseName = document.getElementById("inflow-warehouse").value.trim() || "Основной склад";
         const date = document.getElementById("inflow-date").value;
         const docNumber = document.getElementById("inflow-doc-number").value.trim();
@@ -427,26 +773,63 @@ function initForms() {
         const inTrackTrace = document.getElementById("inflow-track-trace").checked;
         const notes = document.getElementById("inflow-notes").value.trim();
 
-        await window.db.addEquipment({
-          serial_number: sn,
-          imei: imei || null,
-          equipment_type_id: typeId,
-          status_id: statusId,
-          warehouse_name: warehouseName,
-          received_date: date,
-          receipt_doc_number: docNumber || null,
-          receipt_doc_date: docDate || null,
-          in_track_trace: inTrackTrace
-        }, true, notes || "Первичное оприходование");
+        if (inflowMode === "batch") {
+          let itemsToSave = batchRows.filter(r => r.serial_number && r.serial_number.trim());
+          const pasteText = document.getElementById("inflow-batch-paste").value.trim();
+          if (itemsToSave.length === 0 && pasteText) {
+            itemsToSave = parseBatchPasteText(pasteText);
+          }
 
-        showToast(`Оборудование ${sn} успешно добавлено!`, "success");
-        formInflow.reset();
-        document.getElementById("inflow-warehouse").value = warehouseName;
-        setTodayDates();
-        refreshFormDropdowns();
-        renderDashboard();
+          const created = await window.db.addEquipmentBatch({
+            equipment_type_id: typeId,
+            status_id: statusId,
+            operator: operator || null,
+            warehouse_name: warehouseName,
+            received_date: date,
+            receipt_doc_number: docNumber || null,
+            receipt_doc_date: docDate || null,
+            in_track_trace: inTrackTrace
+          }, itemsToSave, notes || "Массовый приход партии");
+
+          showToast(`Успешно оприходовано позиций: ${created.length}!`, "success");
+          clearInflowDraft();
+          formInflow.reset();
+          document.getElementById("inflow-warehouse").value = warehouseName;
+          batchRows = [{ serial_number: "", imei: "" }];
+          renderBatchRows();
+          setTodayDates();
+          refreshFormDropdowns();
+          renderDashboard();
+        } else {
+          const sn = document.getElementById("inflow-sn").value.trim();
+          const imei = document.getElementById("inflow-imei").value.trim();
+
+          await window.db.addEquipment({
+            serial_number: sn,
+            imei: imei || null,
+            equipment_type_id: typeId,
+            operator: operator || null,
+            status_id: statusId,
+            warehouse_name: warehouseName,
+            received_date: date,
+            receipt_doc_number: docNumber || null,
+            receipt_doc_date: docDate || null,
+            in_track_trace: inTrackTrace
+          }, true, notes || "Первичное оприходование");
+
+          showToast(`Оборудование ${sn} успешно добавлено!`, "success");
+          clearInflowDraft();
+          formInflow.reset();
+          document.getElementById("inflow-warehouse").value = warehouseName;
+          setTodayDates();
+          refreshFormDropdowns();
+          renderDashboard();
+        }
       } catch (err) {
+        // При ошибке поля НЕ очищаем, черновик остаётся сохранённым
         showToast(err.message, "error");
+      } finally {
+        setButtonLoading(submitBtn, false);
       }
     });
   }
@@ -472,6 +855,9 @@ function initForms() {
   if (formIssue) {
     formIssue.addEventListener("submit", async (e) => {
       e.preventDefault();
+      const submitBtn = document.getElementById("issue-submit-btn");
+      setButtonLoading(submitBtn, true);
+
       try {
         const sn = document.getElementById("issue-sn").value.trim();
         const transferType = document.getElementById("issue-transfer-type").value;
@@ -504,6 +890,8 @@ function initForms() {
         renderDashboard();
       } catch (err) {
         showToast(err.message, "error");
+      } finally {
+        setButtonLoading(submitBtn, false);
       }
     });
   }
@@ -575,6 +963,9 @@ function initForms() {
   if (formInstall) {
     formInstall.addEventListener("submit", async (e) => {
       e.preventDefault();
+      const submitBtn = document.getElementById("install-submit-btn");
+      setButtonLoading(submitBtn, true);
+
       try {
         const sn = document.getElementById("install-sn").value.trim();
         const datetime = document.getElementById("install-datetime").value;
@@ -608,6 +999,8 @@ function initForms() {
         renderDashboard();
       } catch (err) {
         showToast(err.message, "error");
+      } finally {
+        setButtonLoading(submitBtn, false);
       }
     });
   }
@@ -626,6 +1019,9 @@ function initForms() {
   if (formReturn) {
     formReturn.addEventListener("submit", async (e) => {
       e.preventDefault();
+      const submitBtn = document.getElementById("return-submit-btn");
+      setButtonLoading(submitBtn, true);
+
       try {
         const sn = document.getElementById("return-sn").value.trim();
         const processType = document.getElementById("return-process-type").value;
@@ -656,6 +1052,8 @@ function initForms() {
         renderDashboard();
       } catch (err) {
         showToast(err.message, "error");
+      } finally {
+        setButtonLoading(submitBtn, false);
       }
     });
   }
@@ -700,11 +1098,20 @@ function refreshFormDropdowns() {
     const currentVal = el.value;
     const isFilter = id.startsWith("filter-");
 
-    let html = isFilter ? '<option value="">Все статусы</option>' : '';
+    let html = isFilter ? '<option value="">Все статусы</option><option value="__search_dz__">Поиск / ДЗ</option>' : '';
     html += statuses.map(s => `<option value="${s.id}">${s.name}</option>`).join("");
     el.innerHTML = html;
     if (currentVal) el.value = currentVal;
   });
+
+  // Уникальные номера актов для фильтра Склада
+  const docFilter = document.getElementById("filter-warehouse-doc");
+  if (docFilter) {
+    const currentDoc = docFilter.value;
+    const docs = Array.from(new Set(allEquipment.map(eq => (eq.receipt_doc_number || "").trim()).filter(Boolean))).sort();
+    docFilter.innerHTML = '<option value="">Все акты</option>' + docs.map(d => `<option value="${escapeAttr(d)}">${d}</option>`).join("");
+    if (currentDoc) docFilter.value = currentDoc;
+  }
 
   const datalistIds = ["datalist-all-sn"];
   datalistIds.forEach(id => {
@@ -778,19 +1185,20 @@ function setupSNPreview(inputId, previewBoxId, submitBtnId, onFoundCallback) {
             <div class="grid grid-cols-2 gap-2 text-[11px]">
               <div class="p-1.5">
                 <span class="text-slate-400 block text-[10px]">Склад / Держатель:</span>
-                <span class="font-medium text-slate-800 block truncate" title="${eq.employee_name !== '—' ? eq.employee_name : (eq.warehouse_name || '—')}">${eq.employee_name !== '—' ? eq.employee_name : (eq.warehouse_name || '—')}</span>
+                <span class="font-medium text-slate-800 block truncate">${eq.employee_name !== '—' ? eq.employee_name : (eq.warehouse_name || '—')}</span>
               </div>
 
               <div class="p-1.5">
                 <span class="text-slate-400 block text-[10px]">Лицевой счет:</span>
-                <span class="font-mono text-slate-700 block truncate" title="${eq.current_account_number || '—'}">${eq.current_account_number || '—'}</span>
+                <span class="font-mono text-slate-700 block truncate">${eq.current_account_number || '—'}</span>
               </div>
             </div>
             <div class="flex flex-wrap items-center gap-1.5 text-[10px]">
+              ${eq.operator ? `<span class="px-2 py-0.5 rounded-full font-semibold bg-sky-100 text-sky-800">${eq.operator}</span>` : ''}
               <span class="px-2 py-0.5 rounded-full font-semibold ${eq.in_track_trace ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-500'}">
                 Track &amp; Trace: ${eq.in_track_trace ? 'Да' : 'Нет'}
               </span>
-              ${eq.receipt_doc_number ? `<span class="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-medium">Док: ${eq.receipt_doc_number}${eq.receipt_doc_date ? ` от ${eq.receipt_doc_date}` : ''}</span>` : ''}
+              ${eq.receipt_doc_number ? `<span class="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-medium">Акт: ${eq.receipt_doc_number}${eq.receipt_doc_date ? ` от ${eq.receipt_doc_date}` : ''}</span>` : ''}
             </div>
             ${eq.comments ? `<div class="text-[11px] text-slate-600 bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-100 truncate" title="${eq.comments}">💬 ${eq.comments}</div>` : ''}
           </div>
@@ -836,20 +1244,31 @@ function resetPreview(previewBoxId, submitBtnId) {
 }
 
 // ----------------------------------------------------------------------------
-// 4. Склад (Реестр оборудования: Карточки для мобильных + Таблица для десктопа)
+// 4. Склад (Фильтры, Сортировка, Оператор, Пагинация, Быстрая Установка)
 // ----------------------------------------------------------------------------
 function initWarehouse() {
-  const searchInput = document.getElementById("search-warehouse");
-  const filterStatus = document.getElementById("filter-warehouse-status");
-  const filterType = document.getElementById("filter-warehouse-type");
-  const filterEmployee = document.getElementById("filter-warehouse-employee");
+  const filterIds = [
+    "search-warehouse",
+    "filter-warehouse-status",
+    "filter-warehouse-type",
+    "filter-warehouse-employee",
+    "filter-warehouse-doc",
+    "sort-warehouse",
+    "warehouse-page-size"
+  ];
 
-  [searchInput, filterStatus, filterType, filterEmployee].forEach(el => {
+  filterIds.forEach(id => {
+    const el = document.getElementById(id);
     if (el) {
-      el.addEventListener("input", renderWarehouse);
-      el.addEventListener("change", renderWarehouse);
+      el.addEventListener("input", () => { warehouseCurrentPage = 1; renderWarehouse(); });
+      el.addEventListener("change", () => { warehouseCurrentPage = 1; renderWarehouse(); });
     }
   });
+
+  const btnPrev = document.getElementById("warehouse-page-prev");
+  const btnNext = document.getElementById("warehouse-page-next");
+  if (btnPrev) btnPrev.addEventListener("click", () => { if (warehouseCurrentPage > 1) { warehouseCurrentPage--; renderWarehouse(); } });
+  if (btnNext) btnNext.addEventListener("click", () => { warehouseCurrentPage++; renderWarehouse(); });
 
   const exportBtn = document.getElementById("btn-export-warehouse-csv");
   if (exportBtn) {
@@ -862,20 +1281,79 @@ function initWarehouse() {
   renderWarehouse();
 }
 
+function startInstallFromWarehouse(sn) {
+  const eq = window.db.getEquipmentBySN(sn);
+  if (!eq) {
+    showToast(`Оборудование ${sn} не найдено`, "error");
+    return;
+  }
+
+  switchMainTab("tab-operations");
+  switchOperationSubtab("form-install-container");
+
+  const snInput = document.getElementById("install-sn");
+  const empSelect = document.getElementById("install-employee");
+  const accInput = document.getElementById("install-account");
+  const ordInput = document.getElementById("install-order");
+
+  if (snInput) {
+    snInput.value = eq.serial_number;
+    snInput.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  if (empSelect && eq.current_employee_id) {
+    empSelect.value = String(eq.current_employee_id);
+  }
+  if (accInput && eq.current_account_number) {
+    accInput.value = eq.current_account_number;
+    accInput.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  if (ordInput && eq.current_order_number) {
+    ordInput.value = eq.current_order_number;
+    ordInput.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+
+  showToast(`Форма установки предзаполнена для ${eq.serial_number}`, "info");
+}
+
+async function changeEquipmentOperator(sn, newOp, selectEl) {
+  if (!window.db.isEditorMode()) return;
+  if (selectEl) selectEl.disabled = true;
+  try {
+    await window.db.updateEquipmentOperator(sn, newOp);
+    showToast(`Оператор для ${sn} обновлён`, "success");
+    renderWarehouse();
+  } catch (err) {
+    showToast(err.message, "error");
+    renderWarehouse();
+  }
+}
+
+function renderOperatorBadge(op) {
+  if (op === "Altel") {
+    return `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-fuchsia-100 text-fuchsia-800">Altel</span>`;
+  }
+  if (op === "Kcell") {
+    return `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-100 text-sky-800">Kcell</span>`;
+  }
+  return `<span class="text-slate-300 text-xs">—</span>`;
+}
+
 function renderWarehouse() {
   const tableBody = document.getElementById("warehouse-table-body");
   const cardsContainer = document.getElementById("warehouse-cards-mobile");
   const countBadge = document.getElementById("warehouse-count-badge");
 
   const query = (document.getElementById("search-warehouse")?.value || "").toLowerCase().trim();
-  const statusFilter = document.getElementById("filter-warehouse-status")?.value;
-  const typeFilter = document.getElementById("filter-warehouse-type")?.value;
-  const employeeFilter = document.getElementById("filter-warehouse-employee")?.value;
+  const statusFilter = document.getElementById("filter-warehouse-status")?.value || "";
+  const typeFilter = document.getElementById("filter-warehouse-type")?.value || "";
+  const employeeFilter = document.getElementById("filter-warehouse-employee")?.value || "";
+  const docFilter = document.getElementById("filter-warehouse-doc")?.value || "";
+  const sortMode = document.getElementById("sort-warehouse")?.value || "newest";
+  const pageSize = Math.min(100, Number(document.getElementById("warehouse-page-size")?.value) || 50);
 
   let list = window.db.getEquipmentWithDetails();
   const hiddenTransferredCount = list.filter(item => (item.status_name || "").toLowerCase() === "полная передача").length;
 
-  // По умолчанию (без поиска и без выбора конкретного статуса) скрываем оборудование со статусом "полная передача"
   if (!query && !statusFilter) {
     list = list.filter(item => (item.status_name || "").toLowerCase() !== "полная передача");
   }
@@ -886,6 +1364,7 @@ function renderWarehouse() {
         item.serial_number.toLowerCase().includes(query) ||
         (item.imei && item.imei.toLowerCase().includes(query)) ||
         (item.type_name && item.type_name.toLowerCase().includes(query)) ||
+        (item.operator && item.operator.toLowerCase().includes(query)) ||
         (item.warehouse_name && item.warehouse_name.toLowerCase().includes(query)) ||
         (item.receipt_doc_number && item.receipt_doc_number.toLowerCase().includes(query)) ||
         (item.receipt_doc_date && item.receipt_doc_date.toLowerCase().includes(query)) ||
@@ -897,32 +1376,81 @@ function renderWarehouse() {
     });
   }
 
-  if (statusFilter) {
+  if (statusFilter === "__search_dz__") {
+    list = list.filter(item => {
+      const s = (item.status_name || "").toLowerCase();
+      return s === "к поиску" || s === "дз";
+    });
+  } else if (statusFilter) {
     list = list.filter(item => Number(item.status_id) === Number(statusFilter));
   }
+
   if (typeFilter) {
     list = list.filter(item => Number(item.equipment_type_id) === Number(typeFilter));
   }
   if (employeeFilter) {
     list = list.filter(item => Number(item.current_employee_id) === Number(employeeFilter));
   }
+  if (docFilter) {
+    list = list.filter(item => (item.receipt_doc_number || "").trim() === docFilter);
+  }
+
+  if (sortMode === "newest") {
+    list.sort((a, b) => {
+      const dCmp = String(b.received_date || "").localeCompare(String(a.received_date || ""));
+      if (dCmp !== 0) return dCmp;
+      return String(b.updated_at || "").localeCompare(String(a.updated_at || ""));
+    });
+  }
+
+  const totalItems = list.length;
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  if (warehouseCurrentPage > totalPages) warehouseCurrentPage = totalPages;
+  if (warehouseCurrentPage < 1) warehouseCurrentPage = 1;
+
+  const startIdx = (warehouseCurrentPage - 1) * pageSize;
+  const endIdx = Math.min(totalItems, startIdx + pageSize);
+  const pageList = list.slice(startIdx, endIdx);
 
   if (countBadge) {
     countBadge.innerText = !query && !statusFilter && hiddenTransferredCount > 0
-      ? `${list.length} шт. (+${hiddenTransferredCount} в полной передаче — через поиск)`
-      : `${list.length} шт.`;
+      ? `${totalItems} шт. (+${hiddenTransferredCount} в полной передаче — через поиск)`
+      : `${totalItems} шт.`;
   }
 
-  // 1. РЕНДЕР ДЛЯ МОБИЛЬНЫХ КАРТОЧЕК (Без горизонтальной прокрутки)
+  // Обновляем панель пагинации
+  const pageInfo = document.getElementById("warehouse-page-info");
+  const btnPrev = document.getElementById("warehouse-page-prev");
+  const btnNext = document.getElementById("warehouse-page-next");
+  const pageNums = document.getElementById("warehouse-page-numbers");
+
+  if (pageInfo) {
+    pageInfo.textContent = totalItems === 0 ? "Показано 0–0 из 0" : `Показано ${startIdx + 1}–${endIdx} из ${totalItems}`;
+  }
+  if (btnPrev) btnPrev.disabled = warehouseCurrentPage <= 1;
+  if (btnNext) btnNext.disabled = warehouseCurrentPage >= totalPages;
+  if (pageNums) {
+    let numsHtml = "";
+    const maxButtons = 5;
+    let pStart = Math.max(1, warehouseCurrentPage - 2);
+    let pEnd = Math.min(totalPages, pStart + maxButtons - 1);
+    if (pEnd - pStart + 1 < maxButtons) pStart = Math.max(1, pEnd - maxButtons + 1);
+    for (let p = pStart; p <= pEnd; p++) {
+      const activeCls = p === warehouseCurrentPage
+        ? "bg-indigo-600 text-white border-indigo-600"
+        : "border-slate-200 hover:bg-slate-100 text-slate-700";
+      numsHtml += `<button type="button" onclick="goWarehousePage(${p})" class="px-2.5 py-1 rounded-lg border text-xs font-semibold transition ${activeCls}">${p}</button>`;
+    }
+    pageNums.innerHTML = numsHtml;
+  }
+
+  // 1. МОБИЛЬНЫЕ КАРТОЧКИ
   if (cardsContainer) {
-    if (list.length === 0) {
-      cardsContainer.innerHTML = `
-        <div class="bg-white rounded-2xl p-6 text-center text-slate-400 text-xs border border-slate-200">
-          Оборудование не найдено
-        </div>
-      `;
+    if (pageList.length === 0) {
+      cardsContainer.innerHTML = `<div class="bg-white rounded-2xl p-6 text-center text-slate-400 text-xs border border-slate-200">Оборудование не найдено</div>`;
     } else {
-      cardsContainer.innerHTML = list.map(item => {
+      cardsContainer.innerHTML = pageList.map(item => {
+        const isIssuedToEmp = (item.status_name || "").toLowerCase() === "выдано сотруднику";
         return `
           <div class="bg-white rounded-2xl border border-slate-200/80 p-3.5 shadow-xs space-y-2.5">
             <div class="flex items-center justify-between gap-2 border-b border-slate-100 pb-2">
@@ -933,7 +1461,15 @@ function renderWarehouse() {
               </span>
             </div>
 
-            <div class="text-xs font-semibold text-slate-800 leading-snug">${item.type_name}</div>
+            <div class="flex items-center justify-between gap-2">
+              <div class="text-xs font-semibold text-slate-800 leading-snug">${item.type_name}</div>
+              <div class="view-only shrink-0">${renderOperatorBadge(item.operator)}</div>
+              <select onchange="changeEquipmentOperator('${item.serial_number}', this.value, this)" class="editor-only text-[11px] px-2 py-1 rounded-lg border border-slate-300 bg-white shrink-0">
+                <option value="" ${!item.operator ? "selected" : ""}>Опер.: —</option>
+                <option value="Altel" ${item.operator === "Altel" ? "selected" : ""}>Altel</option>
+                <option value="Kcell" ${item.operator === "Kcell" ? "selected" : ""}>Kcell</option>
+              </select>
+            </div>
 
             <div class="grid grid-cols-2 gap-2 text-[11px] bg-slate-50 p-2.5 rounded-xl border border-slate-100">
               <div><span class="text-slate-400">IMEI:</span> <b class="font-mono text-slate-700">${item.imei || '—'}</b></div>
@@ -941,7 +1477,7 @@ function renderWarehouse() {
               <div class="col-span-2"><span class="text-slate-400">Склад / Локация:</span> <b class="text-slate-800">${item.employee_name !== '—' ? item.employee_name : (item.warehouse_name || '—')}</b></div>
               <div class="col-span-2 flex flex-wrap gap-1.5 items-center">
                 <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${item.in_track_trace ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200/70 text-slate-600'}">Track &amp; Trace: ${item.in_track_trace ? 'Да' : 'Нет'}</span>
-                ${item.receipt_doc_number ? `<span class="text-[10px] text-indigo-700 font-medium">Док: ${item.receipt_doc_number}${item.receipt_doc_date ? ` от ${item.receipt_doc_date}` : ''}</span>` : ''}
+                ${item.receipt_doc_number ? `<span class="text-[10px] text-indigo-700 font-medium">Акт: ${item.receipt_doc_number}${item.receipt_doc_date ? ` от ${item.receipt_doc_date}` : ''}</span>` : ''}
               </div>
               ${item.current_account_number || item.current_order_number ? `
                 <div class="col-span-2 text-indigo-700 font-mono">
@@ -951,13 +1487,20 @@ function renderWarehouse() {
               ${item.comments ? `<div class="col-span-2 text-slate-600 italic">${item.comments}</div>` : ''}
             </div>
 
-            <div class="flex items-center justify-between pt-1 text-xs">
+            <div class="flex items-center justify-between gap-2 pt-1 text-xs flex-wrap">
               <button onclick="openEquipmentHistoryModal('${item.serial_number}')" class="text-indigo-600 hover:text-indigo-800 font-semibold flex items-center gap-1">
                 <i data-lucide="history" class="w-3.5 h-3.5"></i> История
               </button>
-              <button onclick="deleteEquipmentPrompt('${item.serial_number}')" class="admin-only text-rose-500 hover:text-rose-700 flex items-center gap-1 font-medium">
-                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Удалить
-              </button>
+              <div class="flex items-center gap-3">
+                ${isIssuedToEmp ? `
+                  <button onclick="startInstallFromWarehouse('${item.serial_number}')" class="editor-only text-blue-600 hover:text-blue-800 font-semibold flex items-center gap-1">
+                    <i data-lucide="check-square" class="w-3.5 h-3.5"></i> Оформить установку
+                  </button>
+                ` : ''}
+                <button onclick="deleteEquipmentPrompt('${item.serial_number}')" class="admin-only text-rose-500 hover:text-rose-700 flex items-center gap-1 font-medium">
+                  <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Удалить
+                </button>
+              </div>
             </div>
           </div>
         `;
@@ -965,33 +1508,34 @@ function renderWarehouse() {
     }
   }
 
-  // 2. РЕНДЕР ДЛЯ ДЕСКТОПНОЙ ТАБЛИЦЫ
+  // 2. ДЕСКТОПНАЯ ТАБЛИЦА
   if (tableBody) {
-    if (list.length === 0) {
-      tableBody.innerHTML = `
-        <tr>
-          <td colspan="9" class="px-4 py-8 text-center text-gray-400 text-sm">
-            По вашему запросу оборудование не найдено
-          </td>
-        </tr>
-      `;
+    if (pageList.length === 0) {
+      tableBody.innerHTML = `<tr><td colspan="9" class="px-4 py-8 text-center text-gray-400 text-sm">По вашему запросу оборудование не найдено</td></tr>`;
     } else {
-      tableBody.innerHTML = list.map(item => {
+      tableBody.innerHTML = pageList.map(item => {
+        const isIssuedToEmp = (item.status_name || "").toLowerCase() === "выдано сотруднику";
         const locationLabel = item.employee_name !== '—'
           ? `<span class="font-medium text-gray-800">${item.employee_name}</span>`
           : (item.warehouse_name ? `<span class="text-emerald-700 font-medium">${item.warehouse_name}</span>` : '<span class="text-gray-400">—</span>');
         return `
           <tr class="hover:bg-slate-50 transition border-b border-gray-100 last:border-0 group">
-            <td class="px-4 py-3 font-mono font-bold text-sm text-indigo-600">
-              ${item.serial_number}
+            <td class="px-3 py-3">
+              <div class="font-mono font-bold text-xs text-indigo-600">${item.serial_number}</div>
+              <div class="font-mono text-[11px] text-gray-400 mt-0.5">${item.imei || '—'}</div>
             </td>
-            <td class="px-4 py-3 font-mono text-xs text-gray-500">
-              ${item.imei || '<span class="text-gray-300">—</span>'}
-            </td>
-            <td class="px-4 py-3 text-sm font-medium text-gray-800">
+            <td class="px-3 py-3 text-xs font-medium text-gray-800">
               ${item.type_name}
             </td>
-            <td class="px-4 py-3 text-sm">
+            <td class="px-3 py-3 text-xs">
+              <div class="view-only">${renderOperatorBadge(item.operator)}</div>
+              <select onchange="changeEquipmentOperator('${item.serial_number}', this.value, this)" class="editor-only text-[11px] px-2 py-1 rounded-lg border border-slate-300 bg-white">
+                <option value="" ${!item.operator ? "selected" : ""}>—</option>
+                <option value="Altel" ${item.operator === "Altel" ? "selected" : ""}>Altel</option>
+                <option value="Kcell" ${item.operator === "Kcell" ? "selected" : ""}>Kcell</option>
+              </select>
+            </td>
+            <td class="px-3 py-3 text-xs">
               <div class="flex flex-col items-start gap-1">
                 <span class="status-badge cursor-pointer hover:opacity-85" style="background-color: ${item.status_bg}; color: ${item.status_text};" onclick="openEquipmentHistoryModal('${item.serial_number}')" title="Кликните для просмотра истории">
                   <span class="status-dot" style="background-color: ${item.status_color};"></span>
@@ -1002,22 +1546,27 @@ function renderWarehouse() {
                 </span>
               </div>
             </td>
-            <td class="px-4 py-3 text-xs text-gray-600">
+            <td class="px-3 py-3 text-xs text-gray-600">
               ${locationLabel}
             </td>
-            <td class="px-4 py-3 text-xs text-gray-600">
+            <td class="px-3 py-3 text-xs text-gray-600">
               ${item.current_account_number ? `<span class="bg-blue-50 text-blue-700 px-2 py-0.5 rounded font-mono font-medium">${item.current_account_number}</span>` : ''}
-              ${item.current_order_number ? `<span class="text-gray-400 block text-[11px]">зак. ${item.current_order_number}</span>` : ''}
+              ${item.current_order_number ? `<span class="text-gray-400 block text-[11px] mt-0.5">зак. ${item.current_order_number}</span>` : ''}
               ${!item.current_account_number && !item.current_order_number ? '<span class="text-gray-300">—</span>' : ''}
             </td>
-            <td class="px-4 py-3 text-xs text-slate-600 max-w-[200px]">
+            <td class="px-3 py-3 text-xs text-slate-600 max-w-[180px]">
               ${item.comments ? `<span class="line-clamp-2" title="${item.comments}">${item.comments}</span>` : '<span class="text-gray-300">—</span>'}
             </td>
-            <td class="px-4 py-3 text-xs text-gray-400 whitespace-nowrap">
+            <td class="px-3 py-3 text-xs text-gray-400 whitespace-nowrap">
               <div>${item.received_date}</div>
               ${item.receipt_doc_number ? `<div class="text-[11px] text-indigo-600 font-medium mt-0.5">${item.receipt_doc_number}${item.receipt_doc_date ? ` (${item.receipt_doc_date})` : ''}</div>` : ''}
             </td>
-            <td class="px-4 py-3 text-sm text-right space-x-1 whitespace-nowrap">
+            <td class="px-3 py-3 text-xs text-right space-x-1 whitespace-nowrap">
+              ${isIssuedToEmp ? `
+                <button onclick="startInstallFromWarehouse('${item.serial_number}')" class="editor-only p-1.5 text-blue-600 hover:bg-blue-50 rounded-lg transition" title="Оформить установку">
+                  <i data-lucide="check-square" class="w-4 h-4"></i>
+                </button>
+              ` : ''}
               <button onclick="openEquipmentHistoryModal('${item.serial_number}')" class="p-1.5 text-slate-400 hover:text-indigo-600 rounded-lg hover:bg-indigo-50 transition" title="История перемещений">
                 <i data-lucide="history" class="w-4 h-4"></i>
               </button>
@@ -1034,6 +1583,12 @@ function renderWarehouse() {
   initIcons();
 }
 
+function goWarehousePage(p) {
+  warehouseCurrentPage = p;
+  renderWarehouse();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
 async function deleteEquipmentPrompt(sn) {
   if (confirm(`Вы действительно хотите удалить оборудование ${sn} из базы данных?`)) {
     try {
@@ -1048,7 +1603,7 @@ async function deleteEquipmentPrompt(sn) {
 }
 
 // ----------------------------------------------------------------------------
-// 5. Передвижения (Архив: Карточки для мобильных + Таблица для десктопа)
+// 5. Передвижения (Фиксированная ширина без скролла на ПК + Кем проведено)
 // ----------------------------------------------------------------------------
 function initMovements() {
   const searchInput = document.getElementById("search-movements");
@@ -1090,6 +1645,7 @@ function renderMovements() {
         (m.from_location && m.from_location.toLowerCase().includes(query)) ||
         (m.to_location && m.to_location.toLowerCase().includes(query)) ||
         (m.employee_name && m.employee_name.toLowerCase().includes(query)) ||
+        (m.created_by && m.created_by.toLowerCase().includes(query)) ||
         (m.account_number && m.account_number.toLowerCase().includes(query)) ||
         (m.order_number && m.order_number.toLowerCase().includes(query)) ||
         (m.notes && m.notes.toLowerCase().includes(query))
@@ -1103,14 +1659,10 @@ function renderMovements() {
 
   if (countBadge) countBadge.innerText = `${list.length}`;
 
-  // 1. РЕНДЕР ДЛЯ МОБИЛЬНЫХ КАРТОЧЕК (Без горизонтальной прокрутки)
+  // 1. МОБИЛЬНЫЕ КАРТОЧКИ
   if (cardsContainer) {
     if (list.length === 0) {
-      cardsContainer.innerHTML = `
-        <div class="bg-white rounded-2xl p-6 text-center text-slate-400 text-xs border border-slate-200">
-          Записи перемещений не найдены
-        </div>
-      `;
+      cardsContainer.innerHTML = `<div class="bg-white rounded-2xl p-6 text-center text-slate-400 text-xs border border-slate-200">Записи перемещений не найдены</div>`;
     } else {
       cardsContainer.innerHTML = list.map(m => {
         return `
@@ -1142,6 +1694,10 @@ function renderMovements() {
                 <span>Сотрудник:</span>
                 <span class="font-semibold text-slate-800">${m.employee_name}</span>
               </div>
+              <div class="flex justify-between">
+                <span>Кем проведено:</span>
+                <span class="font-semibold text-indigo-600">${m.created_by || '—'}</span>
+              </div>
               ${m.account_number || m.order_number ? `
                 <div class="flex justify-between text-indigo-700 font-mono">
                   <span>Л/С / Заказ:</span>
@@ -1162,61 +1718,46 @@ function renderMovements() {
     }
   }
 
-  // 2. РЕНДЕР ДЛЯ ДЕСКТОПНОЙ ТАБЛИЦЫ
+  // 2. ДЕСКТОПНАЯ ТАБЛИЦА (table-fixed, без горизонтального скролла)
   if (tableBody) {
     if (list.length === 0) {
-      tableBody.innerHTML = `
-        <tr>
-          <td colspan="10" class="px-4 py-8 text-center text-gray-400 text-sm">
-            Записи перемещений не найдены
-          </td>
-        </tr>
-      `;
+      tableBody.innerHTML = `<tr><td colspan="10" class="px-4 py-8 text-center text-gray-400 text-sm">Записи перемещений не найдены</td></tr>`;
     } else {
       tableBody.innerHTML = list.map(m => {
         return `
           <tr class="hover:bg-slate-50 transition border-b border-gray-100 last:border-0 align-top">
-            <td class="px-4 py-3 font-mono text-xs text-gray-400">
-              #${m.id}
+            <td class="px-2 py-2 font-mono text-[11px] text-gray-400 break-words">#${m.id}</td>
+            <td class="px-2 py-2 break-words">
+              <div class="font-mono font-bold text-xs text-indigo-600">${m.equipment_sn}</div>
+              <div class="text-[11px] text-gray-700 leading-tight mt-0.5">${m.type_name}</div>
             </td>
-            <td class="px-4 py-3 font-mono font-bold text-sm text-indigo-600">
-              ${m.equipment_sn}
+            <td class="px-2 py-2 text-[11px] break-words">
+              <span class="font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-800 border border-slate-200 inline-block">
+                ${m.process_type}
+              </span>
+              ${m.in_track_trace ? `<span class="block mt-1 text-[10px] text-emerald-700 font-semibold">Track &amp; Trace</span>` : ''}
             </td>
-            <td class="px-4 py-3 text-sm font-medium text-gray-800">
-              ${m.type_name}
-            </td>
-            <td class="px-4 py-3 text-xs">
-              <div class="flex flex-col items-start gap-1">
-                <span class="font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-800 border border-slate-200 whitespace-nowrap inline-block">
-                  ${m.process_type}
-                </span>
-                ${m.in_track_trace ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-semibold border border-emerald-200/70">Track &amp; Trace</span>` : ''}
-              </div>
-            </td>
-            <td class="px-4 py-3 text-xs text-slate-700 min-w-[180px]">
+            <td class="px-2 py-2 text-[11px] text-slate-700 break-words">
               ${m.from_location || m.to_location
-                ? `<div class="space-y-0.5"><span class="text-slate-400">${m.from_location || '—'}</span> <span class="text-indigo-500 font-bold">&rarr;</span> <span class="font-semibold text-slate-800">${m.to_location || '—'}</span></div>`
+                ? `<span class="text-slate-400">${m.from_location || '—'}</span> <span class="text-indigo-500 font-bold">&rarr;</span> <span class="font-semibold text-slate-800">${m.to_location || '—'}</span>`
                 : '<span class="text-slate-300">—</span>'}
             </td>
-            <td class="px-4 py-3 text-xs text-gray-500 whitespace-nowrap">
-              ${m.movement_datetime}
-            </td>
-            <td class="px-4 py-3 text-xs text-gray-700">
-              ${m.employee_name}
-            </td>
-            <td class="px-4 py-3 text-xs font-mono text-gray-600">
-              ${m.account_number ? `<span class="bg-blue-50 text-blue-700 px-1.5 py-0.5 rounded font-medium">${m.account_number}</span>` : ''}
-              ${m.order_number ? `<span class="text-slate-500 block text-[11px] mt-0.5">зак. ${m.order_number}</span>` : ''}
+            <td class="px-2 py-2 text-[11px] text-gray-500 break-words">${m.movement_datetime}</td>
+            <td class="px-2 py-2 text-[11px] text-gray-700 break-words">${m.employee_name}</td>
+            <td class="px-2 py-2 text-[11px] font-semibold text-indigo-700 break-words">${m.created_by || '—'}</td>
+            <td class="px-2 py-2 text-[11px] font-mono text-gray-600 break-words">
+              ${m.account_number ? `<span class="bg-blue-50 text-blue-700 px-1 py-0.5 rounded font-medium">${m.account_number}</span>` : ''}
+              ${m.order_number ? `<span class="text-slate-500 block text-[10px] mt-0.5">${m.order_number}</span>` : ''}
               ${!m.account_number && !m.order_number ? '<span class="text-gray-300">—</span>' : ''}
             </td>
-            <td class="px-4 py-3 text-xs text-center whitespace-nowrap">
-              <button onclick="toggleMovementProcessedState(${m.id})" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium cursor-pointer transition ${m.is_processed ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200' : 'bg-amber-100 text-amber-800 hover:bg-amber-200'}" title="Кликните для переключения статуса">
-                <i data-lucide="${m.is_processed ? 'check-circle' : 'clock'}" class="w-3.5 h-3.5"></i>
-                ${m.is_processed ? 'Отработано' : 'В работе'}
+            <td class="px-2 py-2 text-[11px] text-center">
+              <button onclick="toggleMovementProcessedState(${m.id})" class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-medium cursor-pointer transition ${m.is_processed ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200' : 'bg-amber-100 text-amber-800 hover:bg-amber-200'}" title="Кликните для переключения статуса">
+                <i data-lucide="${m.is_processed ? 'check-circle' : 'clock'}" class="w-3 h-3"></i>
+                <span>${m.is_processed ? 'Ок' : 'В раб.'}</span>
               </button>
             </td>
-            <td class="px-4 py-3 text-xs text-slate-700 table-comment-cell">
-              ${m.notes ? `<div class="bg-slate-50 p-2 rounded-lg border border-slate-200/80 text-slate-700 leading-relaxed">${m.notes}</div>` : '<span class="text-slate-300 italic">—</span>'}
+            <td class="px-2 py-2 text-[11px] text-slate-700 break-words">
+              ${m.notes ? `<span class="leading-snug">${m.notes}</span>` : '<span class="text-slate-300 italic">—</span>'}
             </td>
           </tr>
         `;
@@ -1242,7 +1783,7 @@ async function toggleMovementProcessedState(id) {
 }
 
 // ----------------------------------------------------------------------------
-// 6. Справочники и Настройки
+// 6. Настройки и Справочники
 // ----------------------------------------------------------------------------
 function initSettings() {
   const formEmp = document.getElementById("form-add-employee");
@@ -1313,9 +1854,7 @@ function initSettings() {
           try {
             await window.db.deleteEmployee(emp.id);
             deleted++;
-          } catch (e) {
-            // Пропускаем сотрудников с оборудованием на руках
-          }
+          } catch (e) {}
         }
         showToast(`Удалено сотрудников: ${deleted}`, "info");
         renderSettings();
@@ -1343,11 +1882,7 @@ function initSettings() {
         const res = await window.db.importBackupJSON(evt.target.result);
         if (res.success) {
           showToast("База данных восстановлена!", "success");
-          renderDashboard();
-          renderWarehouse();
-          renderMovements();
-          renderSettings();
-          refreshFormDropdowns();
+          renderAllViews();
         } else {
           showToast("Ошибка: " + res.error, "error");
         }
@@ -1500,10 +2035,7 @@ async function editStatusPrompt(id) {
       color: newColor.trim() || st.color
     });
     showToast(`Статус обновлен`, "success");
-    renderSettings();
-    refreshFormDropdowns();
-    renderWarehouse();
-    renderDashboard();
+    renderAllViews();
   } catch (e) {
     showToast(e.message, "error");
   }
@@ -1516,9 +2048,7 @@ async function deleteStatusPrompt(id) {
     try {
       await window.db.deleteStatus(id);
       showToast(`Статус «${st.name}» удален`, "info");
-      renderSettings();
-      refreshFormDropdowns();
-      renderDashboard();
+      renderAllViews();
     } catch (e) {
       showToast(e.message, "error");
     }
@@ -1533,9 +2063,7 @@ async function editEmployeePrompt(id) {
     try {
       await window.db.updateEmployee(id, { full_name: newName });
       showToast(`ФИО сотрудника обновлено`, "success");
-      renderSettings();
-      refreshFormDropdowns();
-      renderDashboard();
+      renderAllViews();
     } catch (e) {
       showToast(e.message, "error");
     }
@@ -1549,9 +2077,7 @@ async function deleteEmployeePrompt(id) {
     try {
       await window.db.deleteEmployee(id);
       showToast(`Сотрудник «${emp.full_name}» удален`, "info");
-      renderSettings();
-      refreshFormDropdowns();
-      renderDashboard();
+      renderAllViews();
     } catch (e) {
       showToast(e.message, "error");
     }
@@ -1566,9 +2092,7 @@ async function editEquipmentTypePrompt(id) {
     try {
       await window.db.updateEquipmentType(id, newName);
       showToast(`Тип переименован`, "success");
-      renderSettings();
-      refreshFormDropdowns();
-      renderDashboard();
+      renderAllViews();
     } catch (e) {
       showToast(e.message, "error");
     }
@@ -1582,9 +2106,7 @@ async function deleteEquipmentTypePrompt(id) {
     try {
       await window.db.deleteEquipmentType(id);
       showToast(`Тип «${item.name}» удален`, "info");
-      renderSettings();
-      refreshFormDropdowns();
-      renderDashboard();
+      renderAllViews();
     } catch (e) {
       showToast(e.message, "error");
     }
@@ -1595,9 +2117,7 @@ async function toggleEmployeeArchiveStatus(id) {
   try {
     const emp = await window.db.toggleEmployeeArchive(id);
     showToast(`Сотрудник ${emp.full_name} ${emp.status === 'archived' ? 'в архиве' : 'активен'}`, "info");
-    renderSettings();
-    refreshFormDropdowns();
-    renderDashboard();
+    renderAllViews();
   } catch (e) {
     showToast(e.message, "error");
   }
@@ -1658,7 +2178,8 @@ function openEquipmentHistoryModal(sn) {
   const docText = eq.receipt_doc_number
     ? ` • Док: ${eq.receipt_doc_number}${eq.receipt_doc_date ? ` от ${eq.receipt_doc_date}` : ""}`
     : "";
-  document.getElementById("history-modal-date").innerText = `${eq.received_date}${docText} • T&T: ${eq.in_track_trace ? "Да" : "Нет"}`;
+  const opText = eq.operator ? ` • ${eq.operator}` : "";
+  document.getElementById("history-modal-date").innerText = `${eq.received_date}${opText}${docText} • T&T: ${eq.in_track_trace ? "Да" : "Нет"}`;
   
   const statusEl = document.getElementById("history-modal-status");
   statusEl.style.backgroundColor = eq.status_bg;
@@ -1682,6 +2203,7 @@ function openEquipmentHistoryModal(sn) {
           <p class="text-xs text-slate-600 mb-1">
             ${m.from_location || m.to_location ? `<span class="text-slate-500">${m.from_location || '—'}</span> &rarr; <b>${m.to_location || '—'}</b><br>` : ''}
             ${m.employee_name !== '—' ? `Инициатор: <b>${m.employee_name}</b><br>` : ''}
+            ${m.created_by ? `Кем проведено: <b>${m.created_by}</b><br>` : ''}
             ${m.account_number ? `Л/С: <b>${m.account_number}</b> ` : ''}
             ${m.order_number ? `Заказ: <b>${m.order_number}</b>` : ''}
           </p>
@@ -1721,5 +2243,5 @@ function showToast(message, type = "success") {
     toast.style.opacity = "0";
     toast.style.transform = "translateY(-10px) scale(0.95)";
     setTimeout(() => toast.remove(), 200);
-  }, 3200);
+  }, 3500);
 }

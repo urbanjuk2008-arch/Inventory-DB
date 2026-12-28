@@ -12,11 +12,26 @@
   <meta name="theme-color" content="#4f46e5">
 
   <title>Учет и контроль оборудования | Inventory Management</title>
+
+  <!-- Favicon (SVG Data URI) -->
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%234f46e5'/%3E%3Cpath d='M32 14L48 23v18L32 50 16 41V23l16-9z' fill='none' stroke='%23ffffff' stroke-width='3.5' stroke-linejoin='round'/%3E%3Cpath d='M16 23l16 9 16-9M32 32v18' fill='none' stroke='%23ffffff' stroke-width='3.5' stroke-linejoin='round'/%3E%3C/svg%3E">
+
+  <!-- Применение сохраненной темы до отрисовки страницы -->
+  <script>
+    (function() {
+      try {
+        if (localStorage.getItem('ui_theme') === 'dark') {
+          document.documentElement.classList.add('dark');
+        }
+      } catch (e) {}
+    })();
+  </script>
   
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
     tailwind.config = {
+      darkMode: 'class',
       theme: {
         extend: {
           colors: {
@@ -52,17 +67,20 @@
   <!-- ШАПКА ПРИЛОЖЕНИЯ                                                   -->
   <!-- ================================================================== -->
   <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-2xs">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-      <div class="flex items-center justify-between h-14 sm:h-16 gap-4">
+    <div class="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
+      <div class="flex items-center justify-between h-14 sm:h-16 gap-2 sm:gap-4">
         
-        <!-- Логотип -->
+        <!-- Логотип + Версия -->
         <div class="flex items-center gap-2.5 shrink-0">
           <div class="w-8 h-8 rounded-xl bg-indigo-600 flex items-center justify-center text-white shadow-sm shadow-indigo-100">
             <i data-lucide="boxes" class="w-4 h-4"></i>
           </div>
           <div>
             <h1 class="text-sm font-bold text-slate-900 tracking-tight leading-none">Учет оборудования</h1>
-            <p id="storage-mode-subtitle" class="text-[10px] text-emerald-600 font-medium hidden sm:block">Supabase Cloud</p>
+            <p class="text-[10px] text-slate-400 font-medium mt-0.5 leading-none">
+              <span id="app-version-badge" class="font-semibold text-slate-500">v1.3.0</span>
+              <span class="hidden sm:inline"> &bull; <span id="storage-mode-subtitle" class="text-emerald-600">Supabase Cloud</span></span>
+            </p>
           </div>
         </div>
 
@@ -90,11 +108,11 @@
 
           <button data-tab="tab-settings" class="nav-link px-3.5 py-1.5 rounded-lg text-xs font-semibold text-slate-700 hover:text-indigo-600 transition flex items-center gap-1.5 whitespace-nowrap">
             <i data-lucide="settings" class="w-3.5 h-3.5"></i>
-            <span>Справочники</span>
+            <span>Настройки</span>
           </button>
         </nav>
 
-        <!-- Синхронизация, Режим редактора и Бэкап -->
+        <!-- Синхронизация и Режим редактора -->
         <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <!-- Индикатор синхронизации -->
           <div id="sync-status-badge" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/80" title="Статус синхронизации с Supabase">
@@ -108,22 +126,19 @@
           </button>
 
           <!-- Кнопка входа в режим редактора (видна в режиме просмотра) -->
-          <button id="btn-open-editor-pin" class="view-only px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 transition flex items-center gap-1.5" title="Войти в режим редактора по PIN-коду">
+          <button id="btn-open-editor-pin" class="view-only px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 transition flex items-center gap-1.5" title="Войти в режим редактора">
             <i data-lucide="lock" class="w-3.5 h-3.5"></i>
             <span class="hidden md:inline">Режим редактора</span>
           </button>
 
-          <!-- Кнопка блокировки (видна в режиме редактора) -->
-          <button id="btn-lock-editor" class="editor-only px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition flex items-center gap-1.5" title="Выйти из режима редактора">
-            <i data-lucide="unlock" class="w-3.5 h-3.5"></i>
-            <span class="hidden md:inline">Заблокировать</span>
-          </button>
-
-          <!-- Бэкап -->
-          <button onclick="window.db.exportBackupJSON()" class="p-1.5 sm:px-2.5 sm:py-1.5 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition flex items-center gap-1.5" title="Скачать резервную копию базы">
-            <i data-lucide="download" class="w-3.5 h-3.5"></i>
-            <span class="hidden xl:inline">Бэкап</span>
-          </button>
+          <!-- Имя редактора и кнопка блокировки (видны в режиме редактора) -->
+          <div class="editor-only flex items-center gap-1.5">
+            <span id="header-editor-name" class="hidden md:inline-flex items-center px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200/80"></span>
+            <button id="btn-lock-editor" class="px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition flex items-center gap-1.5" title="Выйти из режима редактора">
+              <i data-lucide="unlock" class="w-3.5 h-3.5"></i>
+              <span class="hidden md:inline">Заблокировать</span>
+            </button>
+          </div>
         </div>
 
       </div>
@@ -152,13 +167,13 @@
           <span class="text-[10px] sm:text-[11px] text-slate-400">в базе</span>
         </div>
 
-        <div class="bg-white p-3.5 sm:p-4 rounded-2xl border border-emerald-100 shadow-xs bg-gradient-to-br from-white to-emerald-50/30">
+        <div onclick="openWarehouseWithPreset('warehouse')" class="kpi-clickable bg-white p-3.5 sm:p-4 rounded-2xl border border-emerald-100 shadow-xs bg-gradient-to-br from-white to-emerald-50/30 cursor-pointer hover:border-emerald-300 hover:shadow-md transition" title="Показать на складе">
           <div class="flex items-center justify-between text-emerald-600 mb-1 sm:mb-2">
             <span class="text-[10px] sm:text-xs font-semibold uppercase tracking-wider">На складе</span>
             <div class="p-1 sm:p-1.5 bg-emerald-100/80 rounded-lg text-emerald-700"><i data-lucide="package-check" class="w-3.5 h-3.5 sm:w-4 sm:h-4"></i></div>
           </div>
           <p id="kpi-warehouse" class="text-xl sm:text-2xl font-black text-emerald-700">0</p>
-          <span class="text-[10px] sm:text-[11px] text-emerald-600/80">к выдаче</span>
+          <span class="text-[10px] sm:text-[11px] text-emerald-600/80">к выдаче &rarr;</span>
         </div>
 
         <div class="bg-white p-3.5 sm:p-4 rounded-2xl border border-blue-100 shadow-xs bg-gradient-to-br from-white to-blue-50/30">
@@ -170,31 +185,31 @@
           <span class="text-[10px] sm:text-[11px] text-blue-600/80">активно</span>
         </div>
 
-        <div class="bg-white p-3.5 sm:p-4 rounded-2xl border border-amber-100 shadow-xs bg-gradient-to-br from-white to-amber-50/30">
+        <div onclick="openWarehouseWithPreset('employee')" class="kpi-clickable bg-white p-3.5 sm:p-4 rounded-2xl border border-amber-100 shadow-xs bg-gradient-to-br from-white to-amber-50/30 cursor-pointer hover:border-amber-300 hover:shadow-md transition" title="Показать у сотрудников">
           <div class="flex items-center justify-between text-amber-600 mb-1 sm:mb-2">
             <span class="text-[10px] sm:text-xs font-semibold uppercase tracking-wider">У сотрудников</span>
             <div class="p-1 sm:p-1.5 bg-amber-100/80 rounded-lg text-amber-700"><i data-lucide="users" class="w-3.5 h-3.5 sm:w-4 sm:h-4"></i></div>
           </div>
           <p id="kpi-employee" class="text-xl sm:text-2xl font-black text-amber-700">0</p>
-          <span class="text-[10px] sm:text-[11px] text-amber-600/80">в подотчете</span>
+          <span class="text-[10px] sm:text-[11px] text-amber-600/80">в подотчете &rarr;</span>
         </div>
 
-        <div class="bg-white p-3.5 sm:p-4 rounded-2xl border border-rose-100 shadow-xs bg-gradient-to-br from-white to-rose-50/30">
+        <div onclick="openWarehouseWithPreset('search_dz')" class="kpi-clickable bg-white p-3.5 sm:p-4 rounded-2xl border border-rose-100 shadow-xs bg-gradient-to-br from-white to-rose-50/30 cursor-pointer hover:border-rose-300 hover:shadow-md transition" title="Показать в поиске / ДЗ">
           <div class="flex items-center justify-between text-rose-600 mb-1 sm:mb-2">
             <span class="text-[10px] sm:text-xs font-semibold uppercase tracking-wider">Поиск / ДЗ</span>
             <div class="p-1 sm:p-1.5 bg-rose-100/80 rounded-lg text-rose-700"><i data-lucide="alert-octagon" class="w-3.5 h-3.5 sm:w-4 sm:h-4"></i></div>
           </div>
           <p id="kpi-search-dz" class="text-xl sm:text-2xl font-black text-rose-700">0</p>
-          <span class="text-[10px] sm:text-[11px] text-rose-600/80">внимание</span>
+          <span class="text-[10px] sm:text-[11px] text-rose-600/80">внимание &rarr;</span>
         </div>
 
-        <div class="bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200/80 shadow-xs">
+        <div onclick="openWarehouseWithPreset('written_off')" class="kpi-clickable bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200/80 shadow-xs cursor-pointer hover:border-slate-400 hover:shadow-md transition" title="Показать списанные">
           <div class="flex items-center justify-between text-slate-400 mb-1 sm:mb-2">
             <span class="text-[10px] sm:text-xs font-semibold uppercase tracking-wider">Списано</span>
             <div class="p-1 sm:p-1.5 bg-slate-100 rounded-lg text-slate-500"><i data-lucide="archive-x" class="w-3.5 h-3.5 sm:w-4 sm:h-4"></i></div>
           </div>
           <p id="kpi-written-off" class="text-xl sm:text-2xl font-black text-slate-600">0</p>
-          <span class="text-[10px] sm:text-[11px] text-slate-400">утиль</span>
+          <span class="text-[10px] sm:text-[11px] text-slate-400">утиль &rarr;</span>
         </div>
 
       </div>
@@ -271,7 +286,7 @@
           <span class="text-xs font-medium">Сейчас активен режим «Только просмотр». Чтобы проводить операции с оборудованием, разблокируйте режим редактора.</span>
         </div>
         <button type="button" onclick="openEditorPinModal()" class="px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold transition shrink-0">
-          Ввести PIN-код
+          Войти как редактор
         </button>
       </div>
 
@@ -294,8 +309,8 @@
               <i data-lucide="user-plus" class="w-4 h-4 sm:w-5 sm:h-5"></i>
             </div>
             <div class="min-w-0">
-              <p class="text-xs font-bold leading-tight truncate">2. Выдача</p>
-              <p class="text-[10px] sm:text-[11px] text-slate-400 truncate">Сотруднику</p>
+              <p class="text-xs font-bold leading-tight truncate">2. Передача</p>
+              <p class="text-[10px] sm:text-[11px] text-slate-400 truncate">Сотр. / Полная</p>
             </div>
           </button>
 
@@ -322,18 +337,39 @@
         </div>
       </div>
 
-      <!-- ФОРМА 1: Оприходование -->
-      <div id="form-inflow-container" class="form-container bg-white p-4 sm:p-8 rounded-2xl border border-slate-200/80 shadow-xs w-full">
-        <div class="flex items-center justify-between border-b border-slate-100 pb-3 sm:pb-4 mb-4 sm:mb-6">
+      <!-- ФОРМА 1: Оприходование (Поштучно и Массово) -->
+      <div id="form-inflow-container" class="form-container bg-white p-4 sm:p-8 rounded-2xl border border-slate-200/80 shadow-xs w-full space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3 sm:pb-4">
           <div class="flex items-center gap-3">
             <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center shrink-0">
               <i data-lucide="plus-circle" class="w-5 h-5"></i>
             </div>
             <div>
               <h2 class="text-sm sm:text-base font-bold text-slate-900">1. Ввод оборудования (Оприходование)</h2>
-              <p class="text-[11px] sm:text-xs text-slate-400">Регистрация нового ТМЦ в реестре</p>
+              <p class="text-[11px] sm:text-xs text-slate-400">Поштучная или массовая регистрация партии ТМЦ</p>
             </div>
           </div>
+
+          <!-- Переключатель Поштучно / Массово -->
+          <div class="inline-flex bg-slate-100 p-1 rounded-xl self-start sm:self-auto">
+            <button type="button" id="btn-inflow-mode-single" class="inflow-mode-btn active px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-indigo-600 shadow-2xs transition">
+              Поштучно
+            </button>
+            <button type="button" id="btn-inflow-mode-batch" class="inflow-mode-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-indigo-600 transition">
+              Массово (партией)
+            </button>
+          </div>
+        </div>
+
+        <!-- Плашка восстановленного черновика -->
+        <div id="inflow-draft-banner" class="hidden bg-indigo-50 border border-indigo-200 rounded-xl p-3 flex items-center justify-between gap-3">
+          <div class="flex items-center gap-2 text-xs font-medium text-indigo-900">
+            <i data-lucide="file-clock" class="w-4 h-4 text-indigo-600 shrink-0"></i>
+            <span>Восстановлен несохранённый черновик формы прихода</span>
+          </div>
+          <button type="button" id="btn-clear-inflow-draft" class="px-2.5 py-1 rounded-lg bg-white border border-indigo-200 text-indigo-700 hover:bg-indigo-100 text-[11px] font-semibold shrink-0">
+            Очистить черновик
+          </button>
         </div>
 
         <form id="form-inflow" class="space-y-4 sm:space-y-6">
@@ -359,19 +395,11 @@
                 </div>
 
                 <div>
-                  <label class="block text-xs font-semibold text-slate-700 mb-1">Серийный номер (SN) *</label>
-                  <input type="text" id="inflow-sn" required placeholder="Например: HW5G2026009" class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 font-mono focus:ring-2 focus:ring-indigo-500 focus:outline-none">
-                </div>
-
-                <div>
-                  <label class="block text-xs font-semibold text-slate-700 mb-1">IMEI (при наличии)</label>
-                  <input type="text" id="inflow-imei" placeholder="Например: 867542039182740" class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 font-mono focus:ring-2 focus:ring-indigo-500 focus:outline-none">
-                </div>
-
-                <div>
-                  <label class="block text-xs font-semibold text-slate-700 mb-1">Начальный статус *</label>
-                  <select id="inflow-status" class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:outline-none">
-                    <!-- JS Populated -->
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Оператор связи</label>
+                  <select id="inflow-operator" class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+                    <option value="">Не указан</option>
+                    <option value="Altel">Altel</option>
+                    <option value="Kcell">Kcell</option>
                   </select>
                 </div>
 
@@ -384,8 +412,15 @@
                 </div>
 
                 <div>
-                  <label class="block text-xs font-semibold text-slate-700 mb-1">Документ поступления</label>
-                  <input type="text" id="inflow-doc-number" placeholder="Накладная / Акт №... (необяз.)" class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Начальный статус *</label>
+                  <select id="inflow-status" class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+                    <!-- JS Populated -->
+                  </select>
+                </div>
+
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Акт / Документ поступления</label>
+                  <input type="text" id="inflow-doc-number" placeholder="Акт №... (необяз.)" class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:outline-none">
                 </div>
 
                 <div>
@@ -393,17 +428,72 @@
                   <input type="date" id="inflow-doc-date" class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:outline-none">
                 </div>
 
-                <div class="sm:col-span-2">
-                  <label class="flex w-full items-center gap-2.5 cursor-pointer text-xs font-semibold text-slate-700 bg-slate-50 px-3.5 py-2.5 rounded-xl border border-slate-200">
+                <div class="flex items-end">
+                  <label class="flex w-full items-center gap-2.5 cursor-pointer text-xs font-semibold text-slate-700 bg-slate-50 px-3.5 py-2.5 rounded-xl border border-slate-200 min-h-[44px]">
                     <input type="checkbox" id="inflow-track-trace" class="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 shrink-0">
-                    <span>Оборудование внесено в систему «Track &amp; Trace»</span>
+                    <span>Внесено в «Track &amp; Trace»</span>
                   </label>
                 </div>
+              </div>
 
-                <div class="sm:col-span-2">
-                  <label class="block text-xs font-semibold text-slate-700 mb-1">Комментарий / Накладная</label>
-                  <input type="text" id="inflow-notes" placeholder="Поступление от поставщика, примечание..." class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+              <!-- Блок ПОШТУЧНОГО ввода -->
+              <div id="inflow-single-fields" class="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 pt-2 border-t border-slate-100">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Серийный номер (SN) *</label>
+                  <input type="text" id="inflow-sn" required placeholder="Например: HW5G2026009" class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 font-mono focus:ring-2 focus:ring-indigo-500 focus:outline-none">
                 </div>
+
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">IMEI (при наличии)</label>
+                  <input type="text" id="inflow-imei" placeholder="Например: 867542039182740" class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 font-mono focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+                </div>
+              </div>
+
+              <!-- Блок МАССОВОГО ввода партией -->
+              <div id="inflow-batch-fields" class="hidden space-y-4 pt-3 border-t border-slate-100">
+                <div class="bg-slate-50 p-3.5 rounded-2xl border border-slate-200/80 space-y-2.5">
+                  <div class="flex items-center justify-between gap-2">
+                    <label class="text-xs font-bold text-slate-800">Быстрая вставка пачкой (из Excel или сканера)</label>
+                    <span id="inflow-batch-count" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-700">Позиций: 0</span>
+                  </div>
+                  <textarea id="inflow-batch-paste" rows="4" placeholder="Вставьте строки формата:&#10;SN001; 867542039182001&#10;SN002&#9;867542039182002&#10;SN003 867542039182003" class="w-full px-3 py-2 text-xs font-mono rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:outline-none"></textarea>
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span class="text-[11px] text-slate-400">Разделитель: точка с запятой, Tab или пробел (IMEI необязателен)</span>
+                    <button type="button" id="btn-parse-batch-paste" class="editor-only px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition">
+                      Распознать в таблицу
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Динамическая таблица строк партии -->
+                <div class="space-y-2">
+                  <div class="flex items-center justify-between">
+                    <span class="text-xs font-bold text-slate-700">Список позиций партии</span>
+                    <button type="button" id="btn-add-batch-row" class="editor-only px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold transition flex items-center gap-1">
+                      <i data-lucide="plus" class="w-3.5 h-3.5"></i> Добавить строку
+                    </button>
+                  </div>
+                  <div class="border border-slate-200 rounded-xl overflow-hidden">
+                    <table class="w-full text-left border-collapse">
+                      <thead>
+                        <tr class="bg-slate-50 border-b border-slate-200 text-[11px] uppercase text-slate-500">
+                          <th class="px-3 py-2 w-10">#</th>
+                          <th class="px-3 py-2">Серийный номер (SN) *</th>
+                          <th class="px-3 py-2">IMEI</th>
+                          <th class="px-3 py-2 w-10 text-right"></th>
+                        </tr>
+                      </thead>
+                      <tbody id="inflow-batch-rows">
+                        <!-- JS Generated -->
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Комментарий</label>
+                <input type="text" id="inflow-notes" placeholder="Поступление от поставщика, примечание..." class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:outline-none">
               </div>
             </div>
 
@@ -413,13 +503,13 @@
                   <i data-lucide="info" class="w-4 h-4 text-indigo-600"></i> Правила оприходования
                 </h4>
                 <p class="text-xs text-slate-600 leading-relaxed">
-                  Серийный номер проверяется на уникальность. При добавлении автоматически формируется первая запись в архиве передвижений.
+                  Серийный номер проверяется на уникальность. Черновик формы автоматически сохраняется в браузере до успешной записи в Supabase.
                 </p>
               </div>
 
-              <button type="submit" class="editor-only w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm shadow-md shadow-indigo-100 transition flex items-center justify-center gap-2">
+              <button type="submit" id="inflow-submit-btn" class="editor-only w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm shadow-md shadow-indigo-100 transition flex items-center justify-center gap-2">
                 <i data-lucide="check" class="w-4 h-4"></i>
-                Оприходовать в базу
+                <span>Оприходовать в базу</span>
               </button>
             </div>
 
@@ -427,7 +517,7 @@
         </form>
       </div>
 
-      <!-- ФОРМА 2: Выдача -->
+      <!-- ФОРМА 2: Выдача / Передача -->
       <div id="form-issue-container" class="form-container hidden bg-white p-4 sm:p-8 rounded-2xl border border-slate-200/80 shadow-xs w-full">
         <div class="flex items-center justify-between border-b border-slate-100 pb-3 sm:pb-4 mb-4 sm:mb-6">
           <div class="flex items-center gap-3">
@@ -499,7 +589,7 @@
 
               <button type="submit" id="issue-submit-btn" class="editor-only w-full py-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-semibold text-sm shadow-md shadow-amber-100 transition flex items-center justify-center gap-2">
                 <i data-lucide="check" class="w-4 h-4"></i>
-                Оформить выдачу
+                <span>Оформить передачу</span>
               </button>
             </div>
 
@@ -611,7 +701,7 @@
 
               <button type="submit" id="install-submit-btn" class="editor-only w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm shadow-md shadow-blue-100 transition flex items-center justify-center gap-2">
                 <i data-lucide="check" class="w-4 h-4"></i>
-                Зафиксировать установку
+                <span>Зафиксировать установку</span>
               </button>
             </div>
 
@@ -641,11 +731,11 @@
                 <div>
                   <label class="block text-xs font-semibold text-slate-700 mb-1">Тип операции *</label>
                   <select id="return-process-type" required class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 font-semibold text-slate-800 focus:ring-2 focus:ring-rose-500 focus:outline-none">
-                    <option value="Снятие">Снятие (➔ «на склад»)</option>
+                    <option value="Снятие">Снятие (➔ «на складе»)</option>
                     <option value="Списание">Списание (➔ «списано»)</option>
                     <option value="ДЗ">ДЗ / Долг (➔ «ДЗ»)</option>
                     <option value="вывести из склада">Вывести со склада (➔ «к поиску»)</option>
-                    <option value="перемещение с др складов">С других складов (➔ «на склад»)</option>
+                    <option value="перемещение с др складов">С других складов (➔ «на складе»)</option>
                   </select>
                 </div>
 
@@ -701,7 +791,7 @@
 
               <button type="submit" id="return-submit-btn" class="editor-only w-full py-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold text-sm shadow-md shadow-rose-100 transition flex items-center justify-center gap-2">
                 <i data-lucide="check" class="w-4 h-4"></i>
-                Провести операцию
+                <span>Провести операцию</span>
               </button>
             </div>
 
@@ -712,7 +802,7 @@
     </div>
 
     <!-- ================================================================== -->
-    <!-- Вкладка 3: СКЛАД (БЕЗ ГОРИЗОНТАЛЬНОЙ ПРОКРУТКИ НА ТЕЛЕФОНАХ)       -->
+    <!-- Вкладка 3: СКЛАД (РЕЕСТР + ПАГИНАЦИЯ + ФИЛЬТРЫ ПО АКТУ)            -->
     <!-- ================================================================== -->
     <div id="tab-warehouse" class="tab-pane space-y-3 sm:space-y-4">
       
@@ -724,16 +814,16 @@
             <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
               <i data-lucide="search" class="w-4 h-4"></i>
             </div>
-            <input type="text" id="search-warehouse" placeholder="Поиск (SN, IMEI, Л/С, заказ)..." class="w-full pl-9 pr-4 py-2 text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+            <input type="text" id="search-warehouse" placeholder="Поиск (SN, IMEI, Л/С, акт, оператор)..." class="w-full pl-9 pr-4 py-2 text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:outline-none">
           </div>
 
-          <div class="sm:col-span-3">
+          <div class="sm:col-span-2">
             <select id="filter-warehouse-status" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:outline-none">
               <!-- JS Populated -->
             </select>
           </div>
 
-          <div class="sm:col-span-3">
+          <div class="sm:col-span-2">
             <select id="filter-warehouse-type" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:outline-none">
               <!-- JS Populated -->
             </select>
@@ -745,14 +835,24 @@
             </select>
           </div>
 
+          <div class="sm:col-span-2">
+            <select id="filter-warehouse-doc" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+              <option value="">Все акты</option>
+            </select>
+          </div>
+
         </div>
 
-        <div class="flex items-center justify-between pt-1 border-t border-slate-100 text-xs text-slate-500">
-          <div class="flex items-center gap-1.5">
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs text-slate-500">
+          <div class="flex items-center gap-2 flex-wrap">
             <span>Найдено:</span>
             <span id="warehouse-count-badge" class="font-bold text-slate-800 bg-slate-100 px-2 py-0.5 rounded-full">0 шт.</span>
           </div>
-          <div>
+          <div class="flex items-center gap-3">
+            <select id="sort-warehouse" class="px-2.5 py-1 text-xs rounded-lg border border-slate-300 bg-white text-slate-700 font-medium focus:outline-none">
+              <option value="newest">Сначала последние поступления</option>
+              <option value="default">По умолчанию</option>
+            </select>
             <button id="btn-export-warehouse-csv" class="text-indigo-600 hover:text-indigo-800 font-semibold inline-flex items-center gap-1">
               <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i>
               Экспорт CSV
@@ -761,7 +861,7 @@
         </div>
       </div>
 
-      <!-- МОБИЛЬНЫЙ ВИД СКЛАДА: Адаптивные карточки без горизонтального скролла (sm:hidden) -->
+      <!-- МОБИЛЬНЫЙ ВИД СКЛАДА: Адаптивные карточки (sm:hidden) -->
       <div id="warehouse-cards-mobile" class="sm:hidden space-y-3">
         <!-- JS Generated for mobile -->
       </div>
@@ -772,15 +872,15 @@
           <table class="w-full text-left border-collapse">
             <thead>
               <tr class="border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-400 bg-slate-50/70">
-                <th class="px-4 py-3 font-semibold">Серийный номер (SN)</th>
-                <th class="px-4 py-3 font-semibold">IMEI</th>
-                <th class="px-4 py-3 font-semibold">Наименование</th>
-                <th class="px-4 py-3 font-semibold">Статус</th>
-                <th class="px-4 py-3 font-semibold">Склад / Локация</th>
-                <th class="px-4 py-3 font-semibold">Л/С / Заказ</th>
-                <th class="px-4 py-3 font-semibold">Комментарий</th>
-                <th class="px-4 py-3 font-semibold">Приход / Документ</th>
-                <th class="px-4 py-3 font-semibold text-right"></th>
+                <th class="px-3 py-3 font-semibold">SN / IMEI</th>
+                <th class="px-3 py-3 font-semibold">Наименование</th>
+                <th class="px-3 py-3 font-semibold">Оператор</th>
+                <th class="px-3 py-3 font-semibold">Статус</th>
+                <th class="px-3 py-3 font-semibold">Склад / Локация</th>
+                <th class="px-3 py-3 font-semibold">Л/С / Заказ</th>
+                <th class="px-3 py-3 font-semibold">Комментарий</th>
+                <th class="px-3 py-3 font-semibold">Приход / Акт</th>
+                <th class="px-3 py-3 font-semibold text-right">Действия</th>
               </tr>
             </thead>
             <tbody id="warehouse-table-body">
@@ -790,10 +890,33 @@
         </div>
       </div>
 
+      <!-- Панель пагинации Склада -->
+      <div id="warehouse-pagination" class="bg-white p-3 sm:p-4 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-600">
+        <div class="flex items-center gap-2">
+          <span>Показывать по:</span>
+          <select id="warehouse-page-size" class="px-2.5 py-1 rounded-lg border border-slate-300 bg-white font-semibold text-slate-800 focus:outline-none">
+            <option value="20">20</option>
+            <option value="50" selected>50</option>
+            <option value="100">100</option>
+          </select>
+          <span id="warehouse-page-info" class="text-slate-500 ml-2">Показано 0–0 из 0</span>
+        </div>
+
+        <div class="flex items-center gap-1.5 flex-wrap justify-center">
+          <button type="button" id="warehouse-page-prev" class="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 font-semibold disabled:opacity-40 disabled:pointer-events-none">
+            &larr; Назад
+          </button>
+          <div id="warehouse-page-numbers" class="flex items-center gap-1"></div>
+          <button type="button" id="warehouse-page-next" class="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 font-semibold disabled:opacity-40 disabled:pointer-events-none">
+            Вперёд &rarr;
+          </button>
+        </div>
+      </div>
+
     </div>
 
     <!-- ================================================================== -->
-    <!-- Вкладка 4: ПЕРЕДВИЖЕНИЯ (БЕЗ ГОРИЗОНТАЛЬНОЙ ПРОКРУТКИ НА ТЕЛЕФОНАХ) -->
+    <!-- Вкладка 4: ПЕРЕДВИЖЕНИЯ (ФИКСИРОВАННАЯ ШИРИНА БЕЗ СКРОЛЛА НА ПК)   -->
     <!-- ================================================================== -->
     <div id="tab-movements" class="tab-pane space-y-3 sm:space-y-4">
       
@@ -805,7 +928,7 @@
             <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
               <i data-lucide="search" class="w-4 h-4"></i>
             </div>
-            <input type="text" id="search-movements" placeholder="Поиск по архиву (SN, ФИО, Л/С)..." class="w-full pl-9 pr-4 py-2 text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+            <input type="text" id="search-movements" placeholder="Поиск по архиву (SN, ФИО, Л/С, автор)..." class="w-full pl-9 pr-4 py-2 text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:outline-none">
           </div>
 
           <div class="sm:col-span-4">
@@ -845,35 +968,33 @@
         <!-- JS Generated for mobile -->
       </div>
 
-      <!-- ДЕСКТОПНЫЙ ВИД АРХИВА: Таблица (hidden sm:block) -->
+      <!-- ДЕСКТОПНЫЙ ВИД АРХИВА: Таблица без горизонтального скролла (table-fixed w-full) -->
       <div class="hidden sm:block bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
-        <div class="overflow-x-auto">
-          <table class="w-full text-left border-collapse">
-            <thead>
-              <tr class="border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-400 bg-slate-50/70">
-                <th class="px-4 py-3 font-semibold">ID</th>
-                <th class="px-4 py-3 font-semibold">SN Оборудования</th>
-                <th class="px-4 py-3 font-semibold">Наименование</th>
-                <th class="px-4 py-3 font-semibold">Операция</th>
-                <th class="px-4 py-3 font-semibold">Откуда ➔ Куда</th>
-                <th class="px-4 py-3 font-semibold">Дата</th>
-                <th class="px-4 py-3 font-semibold">Сотрудник</th>
-                <th class="px-4 py-3 font-semibold">Л/С / Заказ</th>
-                <th class="px-4 py-3 font-semibold text-center">Статус</th>
-                <th class="px-4 py-3 font-semibold min-w-[200px]">Примечание</th>
-              </tr>
-            </thead>
-            <tbody id="movements-table-body">
-              <!-- JS Generated for desktop -->
-            </tbody>
-          </table>
-        </div>
+        <table class="table-fixed w-full text-left border-collapse text-xs">
+          <thead>
+            <tr class="border-b border-slate-200 text-[10px] uppercase tracking-wider text-slate-400 bg-slate-50/70">
+              <th class="px-2 py-2.5 font-semibold w-[5%]">ID</th>
+              <th class="px-2 py-2.5 font-semibold w-[12%]">SN / Модель</th>
+              <th class="px-2 py-2.5 font-semibold w-[10%]">Операция</th>
+              <th class="px-2 py-2.5 font-semibold w-[16%]">Откуда ➔ Куда</th>
+              <th class="px-2 py-2.5 font-semibold w-[10%]">Дата</th>
+              <th class="px-2 py-2.5 font-semibold w-[11%]">Сотрудник</th>
+              <th class="px-2 py-2.5 font-semibold w-[9%]">Кем проведено</th>
+              <th class="px-2 py-2.5 font-semibold w-[9%]">Л/С / Заказ</th>
+              <th class="px-2 py-2.5 font-semibold w-[8%] text-center">Статус</th>
+              <th class="px-2 py-2.5 font-semibold w-[10%]">Примечание</th>
+            </tr>
+          </thead>
+          <tbody id="movements-table-body">
+            <!-- JS Generated for desktop -->
+          </tbody>
+        </table>
       </div>
 
     </div>
 
     <!-- ================================================================== -->
-    <!-- Вкладка 5: СПРАВОЧНИКИ И НАСТРОЙКИ                                 -->
+    <!-- Вкладка 5: НАСТРОЙКИ И СПРАВОЧНИКИ                                 -->
     <!-- ================================================================== -->
     <div id="tab-settings" class="tab-pane space-y-4 sm:space-y-6">
       
@@ -888,7 +1009,7 @@
               <h3 class="text-xs sm:text-sm font-bold text-slate-900">Режим доступа</h3>
               <div id="admin-mode-status-text" class="text-xs"></div>
             </div>
-            <p class="text-[11px] sm:text-xs text-slate-400 mt-0.5">Для внесения и удаления данных в Supabase требуется 4-значный PIN-код редактора</p>
+            <p class="text-[11px] sm:text-xs text-slate-400 mt-0.5">Для внесения и удаления данных в Supabase требуется персональный вход (Имя + PIN)</p>
           </div>
         </div>
 
@@ -902,7 +1023,29 @@
         </div>
       </div>
 
-      <!-- Одноразовый перенос локальных данных в Supabase (виден в режиме редактора при наличии localStorage) -->
+      <!-- Оформление (Тема интерфейса) — доступно всем пользователям -->
+      <div class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-4">
+        <div class="flex items-center gap-3">
+          <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+            <i data-lucide="palette" class="w-5 h-5 text-indigo-600"></i>
+          </div>
+          <div>
+            <h3 class="text-xs sm:text-sm font-bold text-slate-900">Оформление (Тема интерфейса)</h3>
+            <p class="text-[11px] sm:text-xs text-slate-400 mt-0.5">Сохраняется локально на этом устройстве</p>
+          </div>
+        </div>
+
+        <div class="inline-flex bg-slate-100 p-1 rounded-xl self-end sm:self-auto">
+          <button type="button" id="btn-theme-light" onclick="setUITheme('light')" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5">
+            <i data-lucide="sun" class="w-3.5 h-3.5"></i> Светлая
+          </button>
+          <button type="button" id="btn-theme-dark" onclick="setUITheme('dark')" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5">
+            <i data-lucide="moon" class="w-3.5 h-3.5"></i> Тёмная
+          </button>
+        </div>
+      </div>
+
+      <!-- Одноразовый перенос локальных данных в Supabase -->
       <div id="local-migration-card" class="hidden editor-only bg-indigo-50 border border-indigo-200 p-4 sm:p-5 rounded-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
         <div class="flex items-center gap-3">
           <div class="w-9 h-9 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center shrink-0">
@@ -936,7 +1079,6 @@
             </button>
           </div>
 
-          <!-- Форма добавления сотрудника -->
           <form id="form-add-employee" class="editor-only flex gap-2">
             <input type="text" id="new-employee-name" required placeholder="ФИО нового сотрудника..." class="flex-1 px-3.5 py-2 text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:outline-none">
             <button type="submit" class="px-3 sm:px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs transition flex items-center gap-1 shrink-0">
@@ -944,7 +1086,6 @@
             </button>
           </form>
 
-          <!-- Список сотрудников -->
           <div id="settings-employees-list" class="space-y-2 max-h-[340px] overflow-y-auto pr-1">
             <!-- JS Generated -->
           </div>
@@ -962,7 +1103,6 @@
             </div>
           </div>
 
-          <!-- Форма добавления типа -->
           <form id="form-add-type" class="editor-only flex gap-2">
             <input type="text" id="new-type-name" required placeholder="Например: 5G РОУТЕР HUAWEI..." class="flex-1 px-3.5 py-2 text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:outline-none">
             <button type="submit" class="px-3 sm:px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs transition flex items-center gap-1 shrink-0">
@@ -970,7 +1110,6 @@
             </button>
           </form>
 
-          <!-- Список типов -->
           <div id="settings-types-list" class="space-y-2 max-h-[340px] overflow-y-auto pr-1">
             <!-- JS Generated -->
           </div>
@@ -993,7 +1132,6 @@
             </div>
           </div>
 
-          <!-- Форма добавления статуса -->
           <form id="form-add-status" class="editor-only flex gap-2 items-center">
             <input type="color" id="new-status-color" value="#6366F1" title="Цвет бейджа" class="w-10 h-9 p-0.5 rounded-xl border border-slate-300 bg-white cursor-pointer shrink-0">
             <input type="text" id="new-status-name" required placeholder="Название нового статуса..." class="flex-1 px-3.5 py-2 text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:outline-none">
@@ -1078,7 +1216,7 @@
 
       <button data-tab="tab-settings" class="mobile-nav-link flex flex-col items-center justify-center py-1.5 px-1 rounded-xl text-slate-500 transition">
         <i data-lucide="settings" class="mobile-nav-icon w-5 h-5 transition-transform"></i>
-        <span class="text-[10px] font-semibold mt-0.5">Опции</span>
+        <span class="text-[10px] font-semibold mt-0.5">Настр.</span>
         <span class="mobile-nav-dot w-1 h-1 rounded-full bg-indigo-600 opacity-0 mt-0.5"></span>
       </button>
 
@@ -1140,27 +1278,32 @@
     </div>
   </div>
 
-  <!-- Модалка: Ввод 4-значного PIN-кода редактора -->
+  <!-- Модалка: Вход редактора (Имя + 4-значный PIN-код) -->
   <div id="modal-editor-pin" class="modal-overlay fixed inset-0 z-50 flex items-center justify-center p-4 hidden">
     <div class="bg-white rounded-2xl max-w-sm w-full p-5 sm:p-6 shadow-2xl space-y-4 border border-slate-200">
       <div class="flex items-center justify-between">
         <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
           <i data-lucide="lock" class="w-4 h-4 text-indigo-600"></i>
-          Режим редактора
+          Вход редактора
         </h3>
         <button type="button" id="btn-close-editor-pin" class="text-slate-400 hover:text-slate-600">
           <i data-lucide="x" class="w-4 h-4"></i>
         </button>
       </div>
-      <p class="text-xs text-slate-500">Введите 4-значный PIN-код для включения создания, редактирования и удаления записей в Supabase.</p>
+      <p class="text-xs text-slate-500">Выберите или введите ваше имя редактора и персональный PIN-код.</p>
       <form id="form-editor-pin" class="space-y-4">
         <div>
-          <label class="block text-xs font-semibold text-slate-700 mb-1">PIN-код (4 цифры) *</label>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Имя редактора *</label>
+          <input type="text" id="input-editor-name" list="datalist-editors" required autocomplete="off" placeholder="Например: Артем" class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+          <datalist id="datalist-editors"></datalist>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">PIN-код *</label>
           <input type="password" id="input-editor-pin" inputmode="numeric" pattern="\d{4}" maxlength="4" required autocomplete="off" placeholder="••••" class="w-full px-4 py-2.5 text-center text-lg tracking-[0.5em] font-mono rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:outline-none">
         </div>
         <div class="flex justify-end gap-2">
           <button type="button" onclick="document.getElementById('modal-editor-pin').classList.add('hidden')" class="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100">Отмена</button>
-          <button type="submit" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold">Разблокировать</button>
+          <button type="submit" id="btn-submit-editor-login" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold">Войти</button>
         </div>
       </form>
     </div>

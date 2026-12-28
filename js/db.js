@@ -5,11 +5,15 @@
  * Запись/обновление/удаление защищены RLS по заголовку x-editor-pin.
  */
 
+const APP_VERSION = "v1.3.0";
+window.APP_VERSION = APP_VERSION;
+
 const SUPABASE_URL = "https://rzjliungudkglppduhcc.supabase.co";
 const SUPABASE_KEY = "sb_publishable_QcIQk0kMwnFZRJh0s8WovQ_a10pRS0x";
 
 const LEGACY_STORAGE_KEY = "inventory_asset_db_v1";
 const EDITOR_PIN_SESSION_KEY = "editor_pin";
+const EDITOR_NAME_SESSION_KEY = "editor_name";
 
 class InventoryDatabase {
   constructor() {
@@ -18,7 +22,8 @@ class InventoryDatabase {
       equipment_types: [],
       employees: [],
       equipment: [],
-      movements: []
+      movements: [],
+      editors: []
     };
     this.meta = {};
     this.syncStatus = "synced";
@@ -65,7 +70,20 @@ class InventoryDatabase {
     return /row-level security|permission denied|42501|unauthorized|forbidden/i.test(msg);
   }
 
+  _isNetworkError(error) {
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return true;
+    if (!error) return false;
+    const msg = String(error.message || error || "");
+    return /failed to fetch|networkerror|network request failed|load failed|timeout|err_internet_disconnected|offline/i.test(msg);
+  }
+
   _handleWriteError(error, status) {
+    if (this._isNetworkError(error)) {
+      this._setSyncStatus("offline");
+      const netErr = new Error("Нет соединения с базой. Данные не сохранены — не закрывайте страницу и повторите отправку после восстановления интернета");
+      netErr.isNetworkError = true;
+      throw netErr;
+    }
     if (this._isRlsOrAuthError(error, status)) {
       this.clearEditorPin();
       this._setSyncStatus("error");
@@ -79,27 +97,75 @@ class InventoryDatabase {
   }
 
   // --------------------------------------------------------------------------
-  // Управление PIN-кодом редактора (sessionStorage)
+  // Персональная аутентификация редакторов (Имя + PIN в sessionStorage)
   // --------------------------------------------------------------------------
   getEditorPin() {
     return sessionStorage.getItem(EDITOR_PIN_SESSION_KEY) || "";
   }
 
-  isEditorMode() {
-    return /^\d{4}$/.test(this.getEditorPin());
+  getEditorName() {
+    return sessionStorage.getItem(EDITOR_NAME_SESSION_KEY) || "";
   }
 
-  setEditorPin(pin) {
-    const clean = String(pin || "").trim();
-    if (!/^\d{4}$/.test(clean)) {
+  getEditors() {
+    return [...(this.data.editors || [])];
+  }
+
+  isEditorMode() {
+    return /^\d{4}$/.test(this.getEditorPin()) && Boolean(this.getEditorName());
+  }
+
+  async loginEditor(name, pin) {
+    const cleanName = String(name || "").trim();
+    const cleanPin = String(pin || "").trim();
+    if (!cleanName) throw new Error("Введите имя редактора.");
+    if (!/^\d{4}$/.test(cleanPin)) {
       throw new Error("PIN-код должен состоять ровно из 4 цифр.");
     }
-    sessionStorage.setItem(EDITOR_PIN_SESSION_KEY, clean);
-    return true;
+
+    let res;
+    try {
+      const client = this._getReadClient();
+      res = await client
+        .from("editors")
+        .select("id, name, pin, is_active")
+        .eq("is_active", true);
+    } catch (e) {
+      if (this._isNetworkError(e)) {
+        this._setSyncStatus("offline");
+        throw new Error("Нет соединения с базой. Проверьте интернет.");
+      }
+      throw e;
+    }
+
+    if (res.error) {
+      if (this._isNetworkError(res.error)) {
+        this._setSyncStatus("offline");
+        throw new Error("Нет соединения с базой. Проверьте интернет.");
+      }
+      throw new Error(res.error.message || "Ошибка проверки редактора");
+    }
+
+    const matched = (res.data || []).find(
+      row =>
+        row &&
+        row.is_active === true &&
+        String(row.name || "").trim().toLowerCase() === cleanName.toLowerCase() &&
+        String(row.pin || "").trim() === cleanPin
+    );
+
+    if (!matched) {
+      throw new Error("Неверное имя редактора или PIN-код");
+    }
+
+    sessionStorage.setItem(EDITOR_PIN_SESSION_KEY, cleanPin);
+    sessionStorage.setItem(EDITOR_NAME_SESSION_KEY, matched.name);
+    return matched.name;
   }
 
   clearEditorPin() {
     sessionStorage.removeItem(EDITOR_PIN_SESSION_KEY);
+    sessionStorage.removeItem(EDITOR_NAME_SESSION_KEY);
   }
 
   isAdminMode() {
@@ -117,13 +183,14 @@ class InventoryDatabase {
     this._setSyncStatus("saving");
     try {
       const client = this._getReadClient();
-      const [stRes, typesRes, empRes, eqRes, movRes, metaRes] = await Promise.all([
+      const [stRes, typesRes, empRes, eqRes, movRes, metaRes, edRes] = await Promise.all([
         client.from("statuses").select("*").order("id", { ascending: true }),
         client.from("equipment_types").select("*").order("id", { ascending: true }),
         client.from("employees").select("*").order("id", { ascending: true }),
         client.from("equipment").select("*"),
         client.from("movements").select("*").order("id", { ascending: true }),
-        client.from("meta").select("*")
+        client.from("meta").select("*"),
+        client.from("editors").select("id, name, is_active").eq("is_active", true).order("id", { ascending: true })
       ]);
 
       if (stRes.error) throw stRes.error;
@@ -138,7 +205,8 @@ class InventoryDatabase {
         equipment_types: typesRes.data || [],
         employees: empRes.data || [],
         equipment: eqRes.data || [],
-        movements: movRes.data || []
+        movements: movRes.data || [],
+        editors: (!edRes.error && edRes.data) ? edRes.data : []
       };
 
       const nextMeta = {};
@@ -150,7 +218,7 @@ class InventoryDatabase {
       this._setSyncStatus("synced");
     } catch (e) {
       console.error("Ошибка загрузки из Supabase:", e);
-      this._setSyncStatus("error");
+      this._setSyncStatus(this._isNetworkError(e) ? "offline" : "error");
       throw e;
     }
   }
@@ -328,13 +396,14 @@ class InventoryDatabase {
 
     if (type === "equipment") {
       filename = `equipment_warehouse_${new Date().toISOString().slice(0, 10)}.csv`;
-      rows.push(["Серийный номер (SN)", "IMEI", "Наименование ТМЦ", "Статус", "Склад", "Дата оприходования", "Документ поступления", "Дата документа", "Track & Trace", "Лицевой счет", "Номер заказа", "Ответственный сотрудник", "Комментарии", "Последнее обновление"]);
+      rows.push(["Серийный номер (SN)", "IMEI", "Наименование ТМЦ", "Оператор", "Статус", "Склад", "Дата оприходования", "Документ поступления", "Дата документа", "Track & Trace", "Лицевой счет", "Номер заказа", "Ответственный сотрудник", "Комментарии", "Последнее обновление"]);
       const list = this.getEquipmentWithDetails();
       list.forEach(item => {
         rows.push([
           `"${item.serial_number || ""}"`,
           `"${item.imei || ""}"`,
           `"${item.type_name || ""}"`,
+          `"${item.operator || ""}"`,
           `"${item.status_name || ""}"`,
           `"${item.warehouse_name || ""}"`,
           `"${item.received_date || ""}"`,
@@ -350,7 +419,7 @@ class InventoryDatabase {
       });
     } else if (type === "movements") {
       filename = `movements_archive_${new Date().toISOString().slice(0, 10)}.csv`;
-      rows.push(["ID", "SN Оборудования", "Наименование ТМЦ", "Операция", "Дата и время", "Откуда", "Куда / Кому", "Track & Trace", "Сотрудник / Инициатор", "Лицевой счет", "Номер заказа", "Отработано", "Примечание"]);
+      rows.push(["ID", "SN Оборудования", "Наименование ТМЦ", "Операция", "Дата и время", "Откуда", "Куда / Кому", "Track & Trace", "Сотрудник / Инициатор", "Кем проведено", "Лицевой счет", "Номер заказа", "Отработано", "Примечание"]);
       const list = this.getMovementsWithDetails();
       list.forEach(m => {
         rows.push([
@@ -363,6 +432,7 @@ class InventoryDatabase {
           `"${m.to_location || ""}"`,
           m.in_track_trace ? "Да" : "Нет",
           `"${m.employee_name || ""}"`,
+          `"${m.created_by || ""}"`,
           `"${m.account_number || ""}"`,
           `"${m.order_number || ""}"`,
           m.is_processed ? "Отработано" : "В работе",
@@ -692,68 +762,211 @@ class InventoryDatabase {
 
     const statusId = Number(record.status_id) || 1;
     const imei = record.imei ? String(record.imei).trim() : null;
+    const operator = record.operator ? String(record.operator).trim() : null;
     const receivedDate = record.received_date || new Date().toISOString().slice(0, 10);
     const receiptDocNumber = record.receipt_doc_number ? String(record.receipt_doc_number).trim() : null;
     const receiptDocDate = record.receipt_doc_date ? String(record.receipt_doc_date).trim() : null;
     const inTrackTrace = Boolean(record.in_track_trace);
     const warehouseName = (record.warehouse_name || "Основной склад").trim();
     const comments = (movementNotes || record.comments || "").trim();
+    const createdBy = this.getEditorName() || null;
 
     this._setSyncStatus("saving");
     const client = this._getWriteClient();
 
-    const { data: eqData, error: eqErr, status: eqStatus } = await client
-      .from("equipment")
-      .insert({
-        serial_number: sn,
-        imei: imei || null,
-        equipment_type_id: typeId,
-        status_id: statusId,
-        warehouse_name: warehouseName,
-        received_date: receivedDate,
-        receipt_doc_number: receiptDocNumber || null,
-        receipt_doc_date: receiptDocDate || null,
-        in_track_trace: inTrackTrace,
-        current_account_number: record.current_account_number || null,
-        current_order_number: record.current_order_number || null,
-        current_employee_id: record.current_employee_id ? Number(record.current_employee_id) : null,
-        comments: comments,
-        updated_at: new Date().toISOString()
-      })
-      .select()
-      .single();
-
-    if (eqErr) this._handleWriteError(eqErr, eqStatus);
-    this.data.equipment.push(eqData);
-
-    if (createMovement) {
-      const docPart = receiptDocNumber ? ` (док. ${receiptDocNumber}${receiptDocDate ? ` от ${receiptDocDate}` : ""})` : "";
-      const { data: movData, error: movErr, status: movStatus } = await client
-        .from("movements")
+    let eqRes;
+    try {
+      eqRes = await client
+        .from("equipment")
         .insert({
-          equipment_sn: sn,
-          process_type: "Ввод в эксплуатацию",
-          movement_datetime: `${receivedDate} 10:00`,
-          from_location: "Поступление / Поставщик",
-          to_location: `Склад: ${warehouseName}`,
-          employee_id: null,
-          account_number: record.current_account_number || null,
-          order_number: record.current_order_number || null,
-          has_name: true,
-          has_imei: Boolean(imei),
+          serial_number: sn,
+          imei: imei || null,
+          equipment_type_id: typeId,
+          operator: operator || null,
+          status_id: statusId,
+          warehouse_name: warehouseName,
+          received_date: receivedDate,
+          receipt_doc_number: receiptDocNumber || null,
+          receipt_doc_date: receiptDocDate || null,
           in_track_trace: inTrackTrace,
-          is_processed: true,
-          notes: (comments || "Первичное оприходование в систему") + docPart
+          current_account_number: record.current_account_number || null,
+          current_order_number: record.current_order_number || null,
+          current_employee_id: record.current_employee_id ? Number(record.current_employee_id) : null,
+          comments: comments,
+          updated_at: new Date().toISOString()
         })
         .select()
         .single();
+    } catch (e) {
+      this._handleWriteError(e);
+    }
 
-      if (movErr) this._handleWriteError(movErr, movStatus);
-      this.data.movements.push(movData);
+    if (eqRes.error) this._handleWriteError(eqRes.error, eqRes.status);
+    this.data.equipment.push(eqRes.data);
+
+    if (createMovement) {
+      const docPart = receiptDocNumber ? ` (док. ${receiptDocNumber}${receiptDocDate ? ` от ${receiptDocDate}` : ""})` : "";
+      let movRes;
+      try {
+        movRes = await client
+          .from("movements")
+          .insert({
+            equipment_sn: sn,
+            process_type: "Ввод в эксплуатацию",
+            movement_datetime: `${receivedDate} 10:00`,
+            from_location: "Поступление / Поставщик",
+            to_location: `Склад: ${warehouseName}`,
+            employee_id: null,
+            created_by: createdBy,
+            account_number: record.current_account_number || null,
+            order_number: record.current_order_number || null,
+            has_name: true,
+            has_imei: Boolean(imei),
+            in_track_trace: inTrackTrace,
+            is_processed: true,
+            notes: (comments || "Первичное оприходование в систему") + docPart
+          })
+          .select()
+          .single();
+      } catch (e) {
+        this._handleWriteError(e);
+      }
+
+      if (movRes.error) this._handleWriteError(movRes.error, movRes.status);
+      this.data.movements.push(movRes.data);
     }
 
     this._setSyncStatus("synced");
-    return eqData;
+    return eqRes.data;
+  }
+
+  async addEquipmentBatch(sharedRecord, items, movementNotes = "") {
+    if (!Array.isArray(items) || items.length === 0) {
+      throw new Error("Добавьте хотя бы одну позицию с серийным номером.");
+    }
+
+    const typeId = Number(sharedRecord.equipment_type_id);
+    if (!typeId || !this.getEquipmentTypeById(typeId)) {
+      throw new Error("Необходимо выбрать корректное наименование оборудования.");
+    }
+
+    const seenInBatch = new Set();
+    const cleanItems = [];
+
+    for (let i = 0; i < items.length; i++) {
+      const sn = String(items[i].serial_number || "").trim();
+      const imei = items[i].imei ? String(items[i].imei).trim() : null;
+      if (!sn) {
+        throw new Error(`Строка #${i + 1}: серийный номер не может быть пустым.`);
+      }
+      const lower = sn.toLowerCase();
+      if (seenInBatch.has(lower)) {
+        throw new Error(`Дубликат серийного номера «${sn}» внутри партии!`);
+      }
+      if (this.getEquipmentBySN(sn)) {
+        throw new Error(`Оборудование с серийным номером «${sn}» уже существует в базе!`);
+      }
+      seenInBatch.add(lower);
+      cleanItems.push({ serial_number: sn, imei: imei || null });
+    }
+
+    const statusId = Number(sharedRecord.status_id) || 1;
+    const operator = sharedRecord.operator ? String(sharedRecord.operator).trim() : null;
+    const receivedDate = sharedRecord.received_date || new Date().toISOString().slice(0, 10);
+    const receiptDocNumber = sharedRecord.receipt_doc_number ? String(sharedRecord.receipt_doc_number).trim() : null;
+    const receiptDocDate = sharedRecord.receipt_doc_date ? String(sharedRecord.receipt_doc_date).trim() : null;
+    const inTrackTrace = Boolean(sharedRecord.in_track_trace);
+    const warehouseName = (sharedRecord.warehouse_name || "Основной склад").trim();
+    const comments = (movementNotes || sharedRecord.comments || "").trim();
+    const createdBy = this.getEditorName() || null;
+    const nowIso = new Date().toISOString();
+    const docPart = receiptDocNumber ? ` (док. ${receiptDocNumber}${receiptDocDate ? ` от ${receiptDocDate}` : ""})` : "";
+
+    const eqPayloads = cleanItems.map(item => ({
+      serial_number: item.serial_number,
+      imei: item.imei,
+      equipment_type_id: typeId,
+      operator: operator || null,
+      status_id: statusId,
+      warehouse_name: warehouseName,
+      received_date: receivedDate,
+      receipt_doc_number: receiptDocNumber || null,
+      receipt_doc_date: receiptDocDate || null,
+      in_track_trace: inTrackTrace,
+      current_account_number: null,
+      current_order_number: null,
+      current_employee_id: null,
+      comments: comments,
+      updated_at: nowIso
+    }));
+
+    const movPayloads = cleanItems.map(item => ({
+      equipment_sn: item.serial_number,
+      process_type: "Ввод в эксплуатацию",
+      movement_datetime: `${receivedDate} 10:00`,
+      from_location: "Поступление / Поставщик",
+      to_location: `Склад: ${warehouseName}`,
+      employee_id: null,
+      created_by: createdBy,
+      account_number: null,
+      order_number: null,
+      has_name: true,
+      has_imei: Boolean(item.imei),
+      in_track_trace: inTrackTrace,
+      is_processed: true,
+      notes: (comments || "Массовый приход партии") + docPart
+    }));
+
+    this._setSyncStatus("saving");
+    const client = this._getWriteClient();
+
+    let eqRes;
+    try {
+      eqRes = await client.from("equipment").insert(eqPayloads).select();
+    } catch (e) {
+      this._handleWriteError(e);
+    }
+    if (eqRes.error) this._handleWriteError(eqRes.error, eqRes.status);
+
+    let movRes;
+    try {
+      movRes = await client.from("movements").insert(movPayloads).select();
+    } catch (e) {
+      this._handleWriteError(e);
+    }
+    if (movRes.error) this._handleWriteError(movRes.error, movRes.status);
+
+    this._setSyncStatus("synced");
+    this.data.equipment.push(...(eqRes.data || []));
+    this.data.movements.push(...(movRes.data || []));
+    return eqRes.data || [];
+  }
+
+  async updateEquipmentOperator(sn, operatorValue) {
+    const eq = this.getEquipmentBySN(sn);
+    if (!eq) throw new Error(`Оборудование ${sn} не найдено.`);
+    const cleanOp = operatorValue ? String(operatorValue).trim() : null;
+
+    this._setSyncStatus("saving");
+    const client = this._getWriteClient();
+    let res;
+    try {
+      res = await client
+        .from("equipment")
+        .update({
+          operator: cleanOp || null,
+          updated_at: new Date().toISOString()
+        })
+        .eq("serial_number", eq.serial_number)
+        .select()
+        .single();
+    } catch (e) {
+      this._handleWriteError(e);
+    }
+    if (res.error) this._handleWriteError(res.error, res.status);
+    this._setSyncStatus("synced");
+    Object.assign(eq, res.data);
+    return eq;
   }
 
   async deleteEquipment(sn) {
@@ -882,6 +1095,7 @@ class InventoryDatabase {
         from_location: fromLocation,
         to_location: toLocation,
         employee_id: emp ? emp.id : null,
+        created_by: this.getEditorName() || null,
         account_number: null,
         order_number: null,
         has_name: true,
@@ -961,6 +1175,7 @@ class InventoryDatabase {
         from_location: fromLocation,
         to_location: toLocation,
         employee_id: employee_id ? Number(employee_id) : null,
+        created_by: this.getEditorName() || null,
         account_number: accValidation.value,
         order_number: ordValidation.value,
         has_name: has_name !== undefined ? Boolean(has_name) : true,
@@ -1089,6 +1304,7 @@ class InventoryDatabase {
         from_location: fromLocation,
         to_location: toLocation,
         employee_id: employee_id ? Number(employee_id) : null,
+        created_by: this.getEditorName() || null,
         account_number: account_number || eq.current_account_number || null,
         order_number: validOrder || order_number || eq.current_order_number || null,
         has_name: has_name !== undefined ? Boolean(has_name) : true,

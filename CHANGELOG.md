@@ -1,0 +1,59 @@
+# Changelog & AI Handoff Summary — Current Version: `v1.3.0`
+
+> **Versioning Policy (SemVer):** Every future code/bugfix release must bump `APP_VERSION` in `js/db.js` (`v1.3.1` for fixes, `v1.4.0` for new features) and document all changes under that version in `CHANGELOG.md`.
+
+---
+
+## `v1.3.0` — Personal Editor Auth, Batch Inflow, Operator, Pagination, Theme & Offline Protection
+
+### 1. Personal Editor Auth (`editors` table) & Movement Author (`created_by`)
+- Replaced shared PIN modal with **Editor Login** (`#modal-editor-pin`): Name (`#input-editor-name` + `#datalist-editors` without exposing PINs) + 4-digit PIN (`#input-editor-pin`).
+- Validates against `editors` (`is_active = true`, case-insensitive trimmed `name` + `pin`), stores `editor_pin` and `editor_name` in `sessionStorage`.
+- Header displays `Редактор: <Name>` (`#header-editor-name`) next to the lock button.
+- Every `movements` insert automatically populates `created_by` with `editor_name`; `#tab-movements` displays **«Кем проведено»** in both desktop table and mobile cards.
+
+### 2. Single & Batch Equipment Inflow
+- Form 1 (`#form-inflow`) now has a mode switcher: **«Поштучно»** vs **«Массово (партией)»** (`#btn-inflow-mode-single` / `#btn-inflow-mode-batch`).
+- Batch mode shares Model, Operator, Warehouse, Date, Receipt Doc Number/Date, Status, Track & Trace, and Notes, with a dynamic `(SN, IMEI)` row table (`#inflow-batch-rows`) + multiline paste parser (`#inflow-batch-paste`, supporting `;`, Tab, or space) and live item counter (`#inflow-batch-count`).
+- Validates against empty SNs, in-batch duplicates, and existing DB SNs, then executes batch inserts into `equipment` and `movements` via `addEquipmentBatch()`.
+
+### 3. Telecom Operator (`Altel` / `Kcell`)
+- Added optional `operator` (`Не указан` / `Altel` / `Kcell`) in Form 1 (`#inflow-operator`).
+- Displayed as a badge on Warehouse (`#tab-warehouse`), with inline `<select>` editing in Editor Mode (`changeEquipmentOperator()`).
+
+### 4. Warehouse Sorting & Receipt Act Filtering
+- Added `#sort-warehouse` (`newest` by `received_date` DESC / `updated_at` DESC).
+- Text search includes `receipt_doc_number` and `operator`; added dedicated `#filter-warehouse-doc` dropdown populated from unique `receipt_doc_number` values.
+
+### 5. Warehouse Pagination & Fixed-Width Movements Table
+- Warehouse (`#tab-warehouse`) now paginates (`20` / `50` / `100` per page, default `50`) with `#warehouse-page-info` and page navigation buttons, resetting to page 1 on filter/search changes.
+- Desktop Movements table (`#tab-movements`) uses `table-fixed w-full`, compact `px-2 py-2 text-xs` cells, and `break-words` so it fits within desktop width with zero horizontal scroll.
+
+### 6. Clickable Dashboard KPI Cards
+- KPI cards («На складе», «У сотрудников», «Поиск / ДЗ», «Списано») navigate to `#tab-warehouse` and preset `#filter-warehouse-status` (including `__search_dz__` for both «к поиску» and «ДЗ»).
+
+### 7. Quick «Оформить установку» Action from Warehouse
+- Items with status `выдано сотруднику` show an **«Оформить установку»** button in Editor Mode (`startInstallFromWarehouse()`), switching to Form 3 and prefilling `serial_number`, `current_employee_id`, `current_account_number`, and `current_order_number`.
+
+### 8. Header Cleanup & Navigation Rename
+- Removed the «Бэкап» button from `<header>` (JSON backup/restore remains in Settings).
+- Renamed «Справочники» to **«Настройки»** (`#tab-settings`).
+
+### 9. Light / Dark UI Theme
+- Added **«Оформление (Тема интерфейса)»** card in `#tab-settings` (available to all users), persisted locally in `localStorage` (`ui_theme`), applied immediately via `html.dark` and `css/custom.css`.
+
+### 10. Favicon & App Versioning (`APP_VERSION`)
+- Added inline SVG data-URI favicon in `index.html`.
+- Added `APP_VERSION = 'v1.3.0'` in `js/db.js` / `js/app.js`, displayed under **«Учет оборудования»** in the header (`#app-version-badge`).
+
+### 11. Network Loss Protection & Form Draft Auto-Save
+- Submit buttons lock during Supabase requests (`Сохранение...`), and form fields are never cleared on error.
+- Network errors (`Failed to fetch` / `offline`) switch `#sync-status-badge` to **«Ошибка сети»** and show an explicit warning without losing entered data.
+- Added `offline` / `online` browser event listeners and auto-save draft (`localStorage` key `draft_inflow_form`) for Form 1 with a restore banner (`#inflow-draft-banner`) and clear button.
+
+---
+
+## Earlier History (Pre-`v1.3.0`)
+- Migrated from `localStorage` / Python `server.py` to static frontend + **Supabase PostgreSQL** (`statuses`, `equipment_types`, `employees`, `equipment`, `movements`, `meta`).
+- Added `warehouse_name`, `receipt_doc_number`, `receipt_doc_date`, `in_track_trace`, `from_location`/`to_location` route logging, and `"полная передача"` workflow.
+- Fixed iOS Safari `<input type="date">` overflow and added responsive mobile card views (`sm:hidden`).
