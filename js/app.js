@@ -63,7 +63,39 @@ document.addEventListener("DOMContentLoaded", async () => {
   } catch (err) {
     showToast("Ошибка подключения к Supabase: " + err.message, "error");
   }
+
+  // Тихая фоновая синхронизация каждые 60 секунд без сброса вводимых данных
+  setInterval(async () => {
+    if (document.visibilityState === "visible" && navigator.onLine !== false) {
+      await silentBackgroundSync();
+    }
+  }, 60000);
 });
+
+async function silentBackgroundSync() {
+  try {
+    await window.db.refresh();
+    const activeEl = document.activeElement;
+    const activeTab = document.querySelector(".tab-pane.active")?.id;
+
+    // Не перерисовываем активные формы/списки, если пользователь прямо сейчас вводит данные
+    renderDashboard();
+    if (activeTab === "tab-warehouse" && !(activeEl && activeEl.closest("#warehouse-table-body, #warehouse-cards-mobile"))) {
+      renderWarehouse();
+    } else if (activeTab === "tab-movements") {
+      renderMovements();
+    } else if (activeTab === "tab-settings" && !(activeEl && activeEl.closest("#tab-settings input, #tab-settings select"))) {
+      renderSettings();
+    }
+
+    if (!(activeEl && activeEl.closest("#tab-operations"))) {
+      refreshFormDropdowns();
+    }
+    populateEditorsDatalist();
+  } catch (e) {
+    // Ошибка сети уже отразится в индикаторе синхронизации
+  }
+}
 
 function renderAllViews() {
   renderDashboard();
@@ -89,7 +121,7 @@ function updateSyncStatusBadge(status) {
     badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-rose-500"></span><span class="hidden lg:inline">Ошибка</span>`;
   } else {
     badge.className = "inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/80";
-    badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500"></span><span class="hidden lg:inline">Синхронизировано</span>`;
+    badge.innerHTML = `<span class="relative flex h-2 w-2"><span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span><span class="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span></span><span class="hidden lg:inline">Синхронизировано</span>`;
   }
 }
 

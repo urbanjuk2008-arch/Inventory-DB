@@ -1,6 +1,13 @@
-# Changelog & AI Handoff Summary — Current Version: `v1.3.1`
+# Changelog & AI Handoff Summary — Current Version: `v1.3.2`
 
 > **Versioning Policy (SemVer):** Every future code/bugfix release must bump `APP_VERSION` in `js/db.js` (`v1.3.1` for fixes, `v1.4.0` for new features) and document all changes under that version in `CHANGELOG.md`.
+
+---
+
+## `v1.3.2` — Live Sync Pulse, 60s Background Sync & Dark Theme KPI Fix
+- Added a pulsing Live indicator (`animate-ping`) on `#sync-status-badge` when synchronized.
+- Added silent 60-second background sync (`silentBackgroundSync()`) that refreshes Supabase data when the tab is visible without resetting or interrupting active form inputs.
+- Fixed the «У абонентов» KPI card background gradient in dark mode (`html.dark .bg-gradient-to-br { background-image: none !important; }`).
 
 ---
 
