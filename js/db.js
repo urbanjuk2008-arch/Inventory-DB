@@ -344,7 +344,7 @@ class InventoryDatabase {
     if (!regex.test(clean)) {
       return {
         valid: false,
-        message: "Номер заказа должен состоять ровно из 8 цифр и начинаться не с нуля (например, 123456789)."
+        message: "Номер заказа должен состоять ровно из 8 цифр и начинаться не с нуля (например, 12345678)."
       };
     }
     return { valid: true, value: clean };
