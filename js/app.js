@@ -4,6 +4,7 @@
 
 const INFLOW_DRAFT_KEY = "draft_inflow_form";
 const UI_THEME_KEY = "ui_theme";
+const UI_DENSITY_KEY = "ui_density";
 
 let statusChartInstance = null;
 let inflowMode = "single"; // "single" | "batch"
@@ -13,9 +14,10 @@ let warehouseCurrentPage = 1;
 // Инициализация при загрузке страницы
 document.addEventListener("DOMContentLoaded", async () => {
   const verEl = document.getElementById("app-version-badge");
-  if (verEl) verEl.textContent = window.APP_VERSION || "v1.3.0";
+  if (verEl) verEl.textContent = window.APP_VERSION || "v1.4.0";
 
   syncThemeUI();
+  syncDensityUI();
 
   window.db.onSyncStatusChange = updateSyncStatusBadge;
   window.db.onPinInvalidated = () => {
@@ -185,6 +187,32 @@ function syncThemeUI() {
     } else {
       btnLight.className = "px-3.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 bg-white text-indigo-600 shadow-2xs";
       btnDark.className = "px-3.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 text-slate-600 hover:text-indigo-600";
+    }
+  }
+}
+
+function setUIDensity(density) {
+  const clean = density === "compact" ? "compact" : "normal";
+  localStorage.setItem(UI_DENSITY_KEY, clean);
+  if (clean === "compact") {
+    document.documentElement.classList.add("compact");
+  } else {
+    document.documentElement.classList.remove("compact");
+  }
+  syncDensityUI();
+}
+
+function syncDensityUI() {
+  const isCompact = document.documentElement.classList.contains("compact");
+  const btnNormal = document.getElementById("btn-density-normal");
+  const btnCompact = document.getElementById("btn-density-compact");
+  if (btnNormal && btnCompact) {
+    if (isCompact) {
+      btnCompact.className = "px-3.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 bg-indigo-600 text-white shadow-2xs";
+      btnNormal.className = "px-3.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 text-slate-500 hover:text-slate-800";
+    } else {
+      btnNormal.className = "px-3.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 bg-white text-indigo-600 shadow-2xs";
+      btnCompact.className = "px-3.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 text-slate-600 hover:text-indigo-600";
     }
   }
 }
@@ -1825,6 +1853,11 @@ function initSettings() {
   const btnThemeDark = document.getElementById("btn-theme-dark");
   if (btnThemeLight) btnThemeLight.addEventListener("click", () => setUITheme("light"));
   if (btnThemeDark) btnThemeDark.addEventListener("click", () => setUITheme("dark"));
+
+  const btnDensityNormal = document.getElementById("btn-density-normal");
+  const btnDensityCompact = document.getElementById("btn-density-compact");
+  if (btnDensityNormal) btnDensityNormal.addEventListener("click", () => setUIDensity("normal"));
+  if (btnDensityCompact) btnDensityCompact.addEventListener("click", () => setUIDensity("compact"));
 
   const formEmp = document.getElementById("form-add-employee");
   if (formEmp) {

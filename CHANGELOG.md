@@ -1,6 +1,14 @@
-# Changelog & AI Handoff Summary — Current Version: `v1.3.2`
+# Changelog & AI Handoff Summary — Current Version: `v1.4.0`
 
 > **Versioning Policy (SemVer):** Every future code/bugfix release must bump `APP_VERSION` in `js/db.js` (`v1.3.1` for fixes, `v1.4.0` for new features) and document all changes under that version in `CHANGELOG.md`.
+
+---
+
+## `v1.4.0` — Date Picker for Install, 8-Digit Order Validation, Clickable Header Banner & Compact Mode
+- Changed Install form (`#install-datetime`) from text datetime to a native calendar `<input type="date">` (`input-today-date`, date-only without time).
+- Updated order number validation across `js/db.js`, `js/app.js`, and `index.html` from 9 digits to strictly **8 digits** not starting with `0` (`/^[1-9]\d{7}$/`).
+- Made the header logo/title banner clickable (`switchMainTab('tab-dashboard')`) to navigate directly to the Dashboard.
+- Added **Compact Mode** (`Обычная` / `Компактная`) in `#tab-settings`, persisted locally in `localStorage` (`ui_density`) and applied via `html.compact` in `css/custom.css`.
 
 ---
 
