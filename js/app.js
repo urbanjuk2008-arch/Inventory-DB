@@ -948,15 +948,15 @@ function initForms() {
       const val = orderInput.value.trim();
       if (!val) {
         orderInput.classList.remove("input-invalid");
-        orderHint.innerText = "9 цифр, без 0 в начале";
+        orderHint.innerText = "8 цифр, без 0 в начале";
         orderHint.className = "text-[11px] text-slate-400 mt-1 block";
-      } else if (/^[1-9]\d{8}$/.test(val)) {
+      } else if (/^[1-9]\d{7}$/.test(val)) {
         orderInput.classList.remove("input-invalid");
-        orderHint.innerText = "✓ Корректный 9-значный номер заказа";
+        orderHint.innerText = "✓ Корректный 8-значный номер заказа";
         orderHint.className = "text-[11px] text-emerald-600 font-medium mt-1 block";
       } else {
         orderInput.classList.add("input-invalid");
-        orderHint.innerText = "✕ Ровно 9 цифр, без нуля в начале";
+        orderHint.innerText = "✕ Ровно 8 цифр, без нуля в начале";
         orderHint.className = "text-[11px] text-rose-600 font-medium mt-1 block";
       }
     });
