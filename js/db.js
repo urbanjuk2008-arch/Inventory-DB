@@ -340,11 +340,11 @@ class InventoryDatabase {
   validateOrderNumber(orderNumber) {
     if (!orderNumber) return { valid: false, message: "Номер заказа обязателен для заполнения." };
     const clean = String(orderNumber).trim();
-    const regex = /^[1-9]\d{8}$/;
+    const regex = /^[1-9]\d{7}$/;
     if (!regex.test(clean)) {
       return {
         valid: false,
-        message: "Номер заказа должен состоять ровно из 9 цифр и начинаться не с нуля (например, 123456789)."
+        message: "Номер заказа должен состоять ровно из 8 цифр и начинаться не с нуля (например, 123456789)."
       };
     }
     return { valid: true, value: clean };
