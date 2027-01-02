@@ -1,5 +1,5 @@
 /**
- * app.js — Главный контроллер пользовательского интерфейса (v1.5.1)
+ * app.js — Главный контроллер пользовательского интерфейса (v1.5.2)
  */
 
 const INFLOW_DRAFT_KEY = "draft_inflow_form";
@@ -19,7 +19,7 @@ let qrScannerConfig = { targetId: null, continuous: false, lastScanned: "", last
 // Инициализация при загрузке страницы
 document.addEventListener("DOMContentLoaded", async () => {
   const verEl = document.getElementById("app-version-badge");
-  if (verEl) verEl.textContent = window.APP_VERSION || "v1.5.1";
+  if (verEl) verEl.textContent = window.APP_VERSION || "v1.5.2";
 
   syncThemeUI();
   syncDensityUI();
@@ -1666,7 +1666,7 @@ function renderWarehouse() {
           <div class="bg-white rounded-2xl border border-slate-200/80 p-3.5 shadow-xs space-y-2.5">
             <div class="flex items-center justify-between gap-2 border-b border-slate-100 pb-2">
               <button type="button" onclick="openEquipmentHistoryModal('${escapeAttr(item.serial_number)}')" class="font-mono font-bold text-sm text-indigo-600 hover:underline truncate text-left">${item.serial_number}</button>
-              <span class="status-badge shrink-0" style="background-color: ${item.status_bg}; color: ${item.status_text};" onclick="openEquipmentHistoryModal('${escapeAttr(item.serial_number)}')">
+              <span class="status-badge shrink-0" style="background-color: ${item.status_bg}; color: ${item.status_text};" onclick="openEquipmentHistoryModal('${escapeAttr(item.serial_number)}', true)">
                 <span class="status-dot" style="background-color: ${item.status_color};"></span>
                 ${item.status_name}
               </span>
@@ -1674,12 +1674,7 @@ function renderWarehouse() {
 
             <div class="flex items-center justify-between gap-2">
               <div class="text-xs font-semibold text-slate-800 leading-snug">${item.type_name}</div>
-              <div class="view-only shrink-0">${renderOperatorBadge(item.operator)}</div>
-              <select onchange="changeEquipmentOperator('${item.serial_number}', this.value, this)" class="editor-only text-[11px] px-2 py-1 rounded-lg border border-slate-300 bg-white shrink-0">
-                <option value="" ${!item.operator ? "selected" : ""}>Опер.: —</option>
-                <option value="Altel" ${item.operator === "Altel" ? "selected" : ""}>Altel</option>
-                <option value="Kcell" ${item.operator === "Kcell" ? "selected" : ""}>Kcell</option>
-              </select>
+              <div class="shrink-0">${renderOperatorBadge(item.operator)}</div>
             </div>
 
             <div class="grid grid-cols-2 gap-2 text-[11px] bg-slate-50 p-2.5 rounded-xl border border-slate-100">
@@ -1699,7 +1694,7 @@ function renderWarehouse() {
             </div>
 
             <div class="flex items-center justify-between gap-2 pt-1 text-xs flex-wrap">
-              <button onclick="openEquipmentHistoryModal('${item.serial_number}')" class="text-indigo-600 hover:text-indigo-800 font-semibold flex items-center gap-1">
+              <button onclick="openEquipmentHistoryModal('${escapeAttr(item.serial_number)}', true)" class="text-indigo-600 hover:text-indigo-800 font-semibold flex items-center gap-1">
                 <i data-lucide="history" class="w-3.5 h-3.5"></i> История
               </button>
               <div class="flex items-center gap-3">
@@ -1739,16 +1734,11 @@ function renderWarehouse() {
               ${item.type_name}
             </td>
             <td class="px-3 py-3 text-xs">
-              <div class="view-only">${renderOperatorBadge(item.operator)}</div>
-              <select onchange="changeEquipmentOperator('${item.serial_number}', this.value, this)" class="editor-only text-[11px] px-2 py-1 rounded-lg border border-slate-300 bg-white">
-                <option value="" ${!item.operator ? "selected" : ""}>—</option>
-                <option value="Altel" ${item.operator === "Altel" ? "selected" : ""}>Altel</option>
-                <option value="Kcell" ${item.operator === "Kcell" ? "selected" : ""}>Kcell</option>
-              </select>
+              ${renderOperatorBadge(item.operator)}
             </td>
             <td class="px-3 py-3 text-xs">
               <div class="flex flex-col items-start gap-1">
-                <span class="status-badge cursor-pointer hover:opacity-85" style="background-color: ${item.status_bg}; color: ${item.status_text};" onclick="openEquipmentHistoryModal('${item.serial_number}')" title="Кликните для просмотра истории">
+                <span class="status-badge cursor-pointer hover:opacity-85" style="background-color: ${item.status_bg}; color: ${item.status_text};" onclick="openEquipmentHistoryModal('${escapeAttr(item.serial_number)}', true)" title="Кликните для просмотра истории">
                   <span class="status-dot" style="background-color: ${item.status_color};"></span>
                   ${item.status_name}
                 </span>
@@ -1778,7 +1768,7 @@ function renderWarehouse() {
                   <i data-lucide="check-square" class="w-4 h-4"></i>
                 </button>
               ` : ''}
-              <button onclick="openEquipmentHistoryModal('${item.serial_number}')" class="p-1.5 text-slate-400 hover:text-indigo-600 rounded-lg hover:bg-indigo-50 transition" title="История перемещений">
+              <button onclick="openEquipmentHistoryModal('${escapeAttr(item.serial_number)}', true)" class="p-1.5 text-slate-400 hover:text-indigo-600 rounded-lg hover:bg-indigo-50 transition" title="История перемещений">
                 <i data-lucide="history" class="w-4 h-4"></i>
               </button>
               <button onclick="deleteEquipmentPrompt('${item.serial_number}')" class="admin-only p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 transition" title="Удалить из базы">
@@ -2428,7 +2418,7 @@ function initQuickModals() {
   }
 }
 
-function openEquipmentHistoryModal(sn) {
+function openEquipmentHistoryModal(sn, timelineOnly = false) {
   const modal = document.getElementById("modal-equipment-history");
   if (!modal) return;
 
@@ -2453,8 +2443,14 @@ function openEquipmentHistoryModal(sn) {
   statusEl.style.color = eq.status_text;
   statusEl.innerHTML = `<span class="status-dot" style="background-color: ${eq.status_color};"></span> ${eq.status_name}`;
 
-  // Заполняем форму карточки оборудования
+  const formCard = document.getElementById("form-equipment-card");
   const isSuper = window.db.isSuperEditorMode();
+  if (formCard) {
+    formCard.classList.toggle("hidden", Boolean(timelineOnly));
+  }
+
+  // Заполняем форму карточки оборудования (только когда доступна Супер-редактору)
+  if (!timelineOnly && isSuper) {
   const typeSel = document.getElementById("card-edit-type");
   const statusSel = document.getElementById("card-edit-status");
   const empSel = document.getElementById("card-edit-employee");
@@ -2493,11 +2489,11 @@ function openEquipmentHistoryModal(sn) {
       : "Инвентаризация: не проводилась";
   }
 
-  const formCard = document.getElementById("form-equipment-card");
-  if (formCard) {
-    formCard.querySelectorAll("input, select, textarea").forEach(el => {
-      el.disabled = !isSuper;
-    });
+    if (formCard) {
+      formCard.querySelectorAll("input, select, textarea").forEach(el => {
+        el.disabled = false;
+      });
+    }
   }
 
   const movements = window.db.getMovementsByEquipment(sn);

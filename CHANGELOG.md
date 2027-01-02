@@ -1,6 +1,14 @@
-# Changelog & AI Handoff Summary — Current Version: `v1.5.1`
+# Changelog & AI Handoff Summary — Current Version: `v1.5.2`
 
 > **Versioning Policy (SemVer):** Every future code/bugfix release must bump `APP_VERSION` in `js/db.js` (`v1.3.1` for fixes, `v1.4.0` for new features) and document all changes under that version in `CHANGELOG.md`.
+
+---
+
+## `v1.5.2` — Compact Equipment Modal, Timeline-Only History & Warehouse Operator Lock
+- Made `#modal-equipment-history` significantly more compact (`max-w-lg`, denser header, 3-column compact edit grid).
+- Restricted `#form-equipment-card` strictly to Super-Editors (`.super-editor-only`); clicking Status or «История» always opens **timeline-only** view (`openEquipmentHistoryModal(sn, true)`), and non-super-editors always see only the timeline.
+- Removed inline operator `<select>` dropdowns from the Warehouse tab (`#tab-warehouse`) so operator (`Altel` / `Kcell`) can only be changed inside the Super-Editor card modal.
+- Bumped `APP_VERSION` and cache-busting `?v=1.5.2` query strings.
 
 ---
 
