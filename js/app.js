@@ -1,5 +1,5 @@
 /**
- * app.js — Главный контроллер пользовательского интерфейса (v1.5.6)
+ * app.js — Главный контроллер пользовательского интерфейса (v1.5.7)
  */
 
 const INFLOW_DRAFT_KEY = "draft_inflow_form";
@@ -20,7 +20,7 @@ let qrScannerConfig = { targetId: null, continuous: false, lastScanned: "", last
 // Инициализация при загрузке страницы
 document.addEventListener("DOMContentLoaded", async () => {
   const verEl = document.getElementById("app-version-badge");
-  if (verEl) verEl.textContent = window.APP_VERSION || "v1.5.6";
+  if (verEl) verEl.textContent = window.APP_VERSION || "v1.5.7";
 
   syncThemeUI();
   syncDensityUI();
@@ -129,7 +129,7 @@ function updateSyncStatusBadge(status) {
   if (!badge) return;
   if (status === "saving") {
     badge.className = "inline-flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200/80";
-    badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span><span class="hidden xl:inline">Сохранение...</span>`;
+    badge.innerHTML = `<svg class="w-3.5 h-3.5 animate-spin shrink-0 text-amber-600" viewBox="0 0 24 24" fill="none"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v3a5 5 0 00-5 5H4z"></path></svg><span class="hidden xl:inline">Обновление...</span>`;
   } else if (status === "offline") {
     badge.className = "inline-flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-300";
     badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-rose-600 animate-pulse"></span><span class="hidden xl:inline">Ошибка сети</span>`;

@@ -1,6 +1,12 @@
-# Changelog & AI Handoff Summary — Current Version: `v1.5.6`
+# Changelog & AI Handoff Summary — Current Version: `v1.5.7`
 
 > **Versioning Policy (SemVer):** Every future code/bugfix release must bump `APP_VERSION` in `js/db.js` (`v1.3.1` for fixes, `v1.4.0` for new features) and document all changes under that version in `CHANGELOG.md`.
+
+---
+
+## `v1.5.7` — Sync Status Spinner & «Обновление...» Label
+- Updated `#sync-status-badge` in `js/app.js` to display «Обновление...» with a spinning SVG loader icon (`animate-spin`) instead of «Сохранение...» and a static pulsing dot during sync/update operations.
+- Bumped `APP_VERSION` and cache-busting `?v=1.5.7` query strings.
 
 ---
 
