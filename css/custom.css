@@ -386,3 +386,94 @@ html.compact #kpi-written-off {
   font-size: 1.25rem !important;
   line-height: 1.5rem !important;
 }
+
+
+/* ============================================================================
+   СУПЕР-РЕДАКТОР И ПЕЧАТЬ ЭТИКЕТОК (v1.5.0)
+   ============================================================================ */
+body:not(.super-editor-enabled) .super-editor-only {
+  display: none !important;
+}
+
+.barcode-label-card {
+  border: 1px dashed #cbd5e1;
+  border-radius: 0.5rem;
+  padding: 0.5rem 0.65rem;
+  background-color: #ffffff;
+  color: #0f172a;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  width: 220px;
+  min-height: 108px;
+  box-sizing: border-box;
+  page-break-inside: avoid;
+  break-inside: avoid;
+}
+
+.barcode-label-card svg {
+  max-width: 100%;
+  height: auto;
+}
+
+.barcode-label-meta {
+  width: 100%;
+  margin-top: 2px;
+  line-height: 1.2;
+}
+
+@media print {
+  @page {
+    margin: 6mm;
+  }
+
+  body > *:not(#modal-print-labels) {
+    display: none !important;
+  }
+
+  #modal-print-labels {
+    position: static !important;
+    inset: auto !important;
+    display: block !important;
+    background: transparent !important;
+    padding: 0 !important;
+    overflow: visible !important;
+  }
+
+  #modal-print-labels .no-print,
+  #modal-print-labels button {
+    display: none !important;
+  }
+
+  #modal-print-labels > div {
+    box-shadow: none !important;
+    border: none !important;
+    max-width: none !important;
+    width: 100% !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: transparent !important;
+  }
+
+  #print-labels-sheet {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 6mm !important;
+    justify-content: flex-start !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    max-height: none !important;
+  }
+
+  .barcode-label-card {
+    border: 1px solid #94a3b8 !important;
+    border-radius: 2px !important;
+    width: 56mm !important;
+    min-height: 28mm !important;
+    padding: 2mm 3mm !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+}

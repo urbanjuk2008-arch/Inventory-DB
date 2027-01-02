@@ -61,8 +61,12 @@
   <!-- Supabase JS v2 -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
+  <!-- Сканер штрихкодов (html5-qrcode) и генератор этикеток (JsBarcode) -->
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
+
   <!-- Кастомные стили -->
-  <link rel="stylesheet" href="css/custom.css?v=1.4.0">
+  <link rel="stylesheet" href="css/custom.css?v=1.5.0">
 </head>
 <body class="bg-slate-100 text-slate-900 min-h-screen flex flex-col antialiased selection:bg-indigo-500 selection:text-white">
 
@@ -81,7 +85,7 @@
           <div>
             <h1 class="text-sm font-bold text-slate-900 tracking-tight leading-none">Учет оборудования</h1>
             <p class="text-[10px] text-slate-400 font-medium mt-0.5 leading-none">
-              <span id="app-version-badge" class="font-semibold text-slate-500">v1.4.0</span>
+              <span id="app-version-badge" class="font-semibold text-slate-500">v1.5.0</span>
               <span class="hidden sm:inline"> &bull; <span id="storage-mode-subtitle" class="text-emerald-600">Supabase Cloud</span></span>
             </p>
           </div>
@@ -107,6 +111,11 @@
           <button data-tab="tab-movements" class="nav-link px-3.5 py-1.5 rounded-lg text-xs font-semibold text-slate-700 hover:text-indigo-600 transition flex items-center gap-1.5 whitespace-nowrap">
             <i data-lucide="history" class="w-3.5 h-3.5"></i>
             <span>Передвижения</span>
+          </button>
+
+          <button data-tab="tab-inventory" class="super-editor-only nav-link px-3.5 py-1.5 rounded-lg text-xs font-semibold text-slate-700 hover:text-indigo-600 transition flex items-center gap-1.5 whitespace-nowrap">
+            <i data-lucide="clipboard-check" class="w-3.5 h-3.5"></i>
+            <span>Инвентаризация</span>
           </button>
 
           <button data-tab="tab-settings" class="nav-link px-3.5 py-1.5 rounded-lg text-xs font-semibold text-slate-700 hover:text-indigo-600 transition flex items-center gap-1.5 whitespace-nowrap">
@@ -226,11 +235,11 @@
         <div class="lg:col-span-5 bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col">
           <div class="flex items-center justify-between mb-3 sm:mb-4">
             <h3 class="text-xs sm:text-sm font-bold text-slate-900 flex items-center gap-2">
-              <i data-lucide="pie-chart" class="w-4 h-4 text-indigo-600"></i>
-              Распределение по статусам
+              <i data-lucide="bar-chart-3" class="w-4 h-4 text-indigo-600"></i>
+              Остатки на складе по типам (Altel / Kcell)
             </h3>
           </div>
-          <div class="flex-1 relative min-h-[220px] sm:min-h-[260px] flex items-center justify-center">
+          <div class="flex-1 relative min-h-[240px] sm:min-h-[280px] flex items-center justify-center">
             <canvas id="statusChart"></canvas>
           </div>
         </div>
@@ -442,11 +451,36 @@
                 </div>
               </div>
 
+              <!-- Поля при выборе статуса "У абонента" (миграция из Airtable) -->
+              <div id="inflow-subscriber-fields" class="hidden p-3.5 bg-blue-50/70 rounded-2xl border border-blue-200 grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div class="sm:col-span-3 text-xs font-bold text-blue-900 flex items-center gap-1.5">
+                  <i data-lucide="home" class="w-4 h-4 text-blue-600"></i>
+                  <span>Привязка к абоненту (обязательно для статуса «у абонента»)</span>
+                </div>
+                <div id="inflow-sub-single-account-wrap">
+                  <label class="block text-[11px] font-semibold text-blue-900 mb-1">Лицевой счёт (Л/С) *</label>
+                  <input type="text" id="inflow-sub-account" placeholder="ACC-774921" class="w-full px-3 py-2 text-xs font-mono rounded-xl border border-blue-300 bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold text-blue-900 mb-1">Дата заказа *</label>
+                  <input type="date" id="inflow-sub-order-date" class="input-today-date w-full px-3 py-2 text-xs rounded-xl border border-blue-300 bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold text-blue-900 mb-1">Номер наряда (8 цифр)</label>
+                  <input type="text" id="inflow-sub-order" maxlength="8" placeholder="12345678 (необяз.)" class="w-full px-3 py-2 text-xs font-mono rounded-xl border border-blue-300 bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                </div>
+              </div>
+
               <!-- Блок ПОШТУЧНОГО ввода -->
               <div id="inflow-single-fields" class="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 pt-2 border-t border-slate-100">
                 <div>
                   <label class="block text-xs font-semibold text-slate-700 mb-1">Серийный номер (SN) *</label>
-                  <input type="text" id="inflow-sn" required placeholder="Например: HW5G2026009" class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 font-mono focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+                  <div class="flex gap-1.5">
+                    <input type="text" id="inflow-sn" required placeholder="Например: HW5G2026009" class="flex-1 min-w-0 px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 font-mono focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+                    <button type="button" onclick="openQrScanner('inflow-sn', false)" class="editor-only px-3 rounded-xl bg-slate-100 hover:bg-indigo-50 text-slate-700 hover:text-indigo-600 border border-slate-300 transition shrink-0" title="Сканировать камерой">
+                      <i data-lucide="camera" class="w-4 h-4"></i>
+                    </button>
+                  </div>
                 </div>
 
                 <div>
@@ -458,16 +492,21 @@
               <!-- Блок МАССОВОГО ввода партией -->
               <div id="inflow-batch-fields" class="hidden space-y-4 pt-3 border-t border-slate-100">
                 <div class="bg-slate-50 p-3.5 rounded-2xl border border-slate-200/80 space-y-2.5">
-                  <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center justify-between gap-2 flex-wrap">
                     <label class="text-xs font-bold text-slate-800">Быстрая вставка пачкой (из Excel или сканера)</label>
                     <span id="inflow-batch-count" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-700">Позиций: 0</span>
                   </div>
-                  <textarea id="inflow-batch-paste" rows="4" placeholder="Вставьте строки формата:&#10;SN001; 867542039182001&#10;SN002&#9;867542039182002&#10;SN003 867542039182003" class="w-full px-3 py-2 text-xs font-mono rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:outline-none"></textarea>
+                  <textarea id="inflow-batch-paste" rows="4" placeholder="Формат: SN; IMEI (или SN; IMEI; Л/С; ГГГГ-ММ-ДД для статуса «у абонента»)" class="w-full px-3 py-2 text-xs font-mono rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:outline-none"></textarea>
                   <div class="flex flex-wrap items-center justify-between gap-2">
-                    <span class="text-[11px] text-slate-400">Разделитель: точка с запятой, Tab или пробел (IMEI необязателен)</span>
-                    <button type="button" id="btn-parse-batch-paste" class="editor-only px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition">
-                      Распознать в таблицу
-                    </button>
+                    <span class="text-[11px] text-slate-400">Разделитель: ; или Tab или пробел</span>
+                    <div class="flex items-center gap-2">
+                      <button type="button" onclick="openQrScanner('batch', true)" class="editor-only px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition flex items-center gap-1.5">
+                        <i data-lucide="camera" class="w-3.5 h-3.5"></i> Потоковое сканирование
+                      </button>
+                      <button type="button" id="btn-parse-batch-paste" class="editor-only px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition">
+                        Распознать в таблицу
+                      </button>
+                    </div>
                   </div>
                 </div>
 
@@ -479,9 +518,9 @@
                       <i data-lucide="plus" class="w-3.5 h-3.5"></i> Добавить строку
                     </button>
                   </div>
-                  <div class="border border-slate-200 rounded-xl overflow-hidden">
+                  <div class="border border-slate-200 rounded-xl overflow-x-auto">
                     <table class="w-full text-left border-collapse">
-                      <thead>
+                      <thead id="inflow-batch-thead">
                         <tr class="bg-slate-50 border-b border-slate-200 text-[11px] uppercase text-slate-500">
                           <th class="px-3 py-2 w-10">#</th>
                           <th class="px-3 py-2">Серийный номер (SN) *</th>
@@ -552,12 +591,17 @@
 
                 <div>
                   <label class="block text-xs font-semibold text-slate-700 mb-1">Дата и время передачи *</label>
-                  <input type="text" id="issue-datetime" required class="input-now-datetime w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-amber-500 focus:outline-none">
+                  <input type="datetime-local" id="issue-datetime" required class="input-now-datetime-local w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-amber-500 focus:outline-none">
                 </div>
 
                 <div class="sm:col-span-2">
                   <label class="block text-xs font-semibold text-slate-700 mb-1">Серийный номер (SN) *</label>
-                  <input type="text" id="issue-sn" list="datalist-all-sn" required placeholder="Введите SN..." class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 font-mono focus:ring-2 focus:ring-amber-500 focus:outline-none">
+                  <div class="flex gap-1.5">
+                    <input type="text" id="issue-sn" list="datalist-all-sn" required placeholder="Введите SN..." class="flex-1 min-w-0 px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 font-mono focus:ring-2 focus:ring-amber-500 focus:outline-none">
+                    <button type="button" onclick="openQrScanner('issue-sn', false)" class="editor-only px-3 rounded-xl bg-slate-100 hover:bg-amber-50 text-slate-700 hover:text-amber-600 border border-slate-300 transition shrink-0" title="Сканировать камерой">
+                      <i data-lucide="camera" class="w-4 h-4"></i>
+                    </button>
+                  </div>
                   <datalist id="datalist-all-sn"></datalist>
                 </div>
               </div>
@@ -630,7 +674,12 @@
 
                 <div>
                   <label class="block text-xs font-semibold text-slate-700 mb-1">Серийный номер (SN) *</label>
-                  <input type="text" id="install-sn" list="datalist-all-sn" required placeholder="Введите SN..." class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 font-mono focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                  <div class="flex gap-1.5">
+                    <input type="text" id="install-sn" list="datalist-all-sn" required placeholder="Введите SN..." class="flex-1 min-w-0 px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 font-mono focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                    <button type="button" onclick="openQrScanner('install-sn', false)" class="editor-only px-3 rounded-xl bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-600 border border-slate-300 transition shrink-0" title="Сканировать камерой">
+                      <i data-lucide="camera" class="w-4 h-4"></i>
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -747,12 +796,17 @@
 
                 <div>
                   <label class="block text-xs font-semibold text-slate-700 mb-1">Дата и время *</label>
-                  <input type="text" id="return-datetime" required class="input-now-datetime w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-rose-500 focus:outline-none">
+                  <input type="datetime-local" id="return-datetime" required class="input-now-datetime-local w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-rose-500 focus:outline-none">
                 </div>
 
                 <div class="sm:col-span-2">
                   <label class="block text-xs font-semibold text-slate-700 mb-1">Серийный номер (SN) *</label>
-                  <input type="text" id="return-sn" list="datalist-all-sn" required placeholder="Введите SN..." class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 font-mono focus:ring-2 focus:ring-rose-500 focus:outline-none">
+                  <div class="flex gap-1.5">
+                    <input type="text" id="return-sn" list="datalist-all-sn" required placeholder="Введите SN..." class="flex-1 min-w-0 px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 font-mono focus:ring-2 focus:ring-rose-500 focus:outline-none">
+                    <button type="button" onclick="openQrScanner('return-sn', false)" class="editor-only px-3 rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-700 hover:text-rose-600 border border-slate-300 transition shrink-0" title="Сканировать камерой">
+                      <i data-lucide="camera" class="w-4 h-4"></i>
+                    </button>
+                  </div>
                 </div>
 
                 <div>
@@ -799,6 +853,17 @@
                 <i data-lucide="check" class="w-4 h-4"></i>
                 <span>Провести операцию</span>
               </button>
+
+              <!-- Баннер печати этикетки после возврата -->
+              <div id="return-print-banner" class="hidden bg-emerald-50 border border-emerald-200 rounded-2xl p-3.5 flex items-center justify-between gap-2">
+                <div class="text-xs text-emerald-900">
+                  <div class="font-bold">Возврат оформлен!</div>
+                  <div class="text-[11px] text-emerald-700">SN: <span id="return-print-sn" class="font-mono font-bold"></span></div>
+                </div>
+                <button type="button" id="btn-print-returned-label" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition flex items-center gap-1.5 shrink-0">
+                  <i data-lucide="printer" class="w-3.5 h-3.5"></i> Печать этикетки
+                </button>
+              </div>
             </div>
 
           </div>
@@ -816,11 +881,16 @@
       <div class="bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200/80 shadow-xs space-y-3">
         <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 sm:gap-3">
           
-          <div class="sm:col-span-4 relative">
-            <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-              <i data-lucide="search" class="w-4 h-4"></i>
+          <div class="sm:col-span-4 flex gap-1.5">
+            <div class="relative flex-1 min-w-0">
+              <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                <i data-lucide="search" class="w-4 h-4"></i>
+              </div>
+              <input type="text" id="search-warehouse" placeholder="Поиск (SN, IMEI, Л/С, акт)..." class="w-full pl-9 pr-3 py-2 text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:outline-none">
             </div>
-            <input type="text" id="search-warehouse" placeholder="Поиск (SN, IMEI, Л/С, акт, оператор)..." class="w-full pl-9 pr-4 py-2 text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+            <button type="button" onclick="openQrScanner('search-warehouse', false)" class="px-3 rounded-xl bg-slate-100 hover:bg-indigo-50 text-slate-700 hover:text-indigo-600 border border-slate-300 transition shrink-0" title="Найти камерой">
+              <i data-lucide="camera" class="w-4 h-4"></i>
+            </button>
           </div>
 
           <div class="sm:col-span-2">
@@ -1211,39 +1281,130 @@
 
     </div>
 
+    <!-- ================================================================== -->
+    <!-- Вкладка 6: ИНВЕНТАРИЗАЦИЯ (СТРОГО ТОЛЬКО ДЛЯ СУПЕР-РЕДАКТОРА)      -->
+    <!-- ================================================================== -->
+    <div id="tab-inventory" class="super-editor-only tab-pane space-y-4 sm:space-y-6">
+      
+      <!-- Список ревизий и создание новой -->
+      <div class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-xs space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+          <div>
+            <h2 class="text-sm sm:text-base font-bold text-slate-900 flex items-center gap-2">
+              <i data-lucide="clipboard-check" class="w-5 h-5 text-indigo-600"></i>
+              Инвентаризация оборудования
+            </h2>
+            <p class="text-[11px] sm:text-xs text-slate-400">Доступно только Супер-редактору &bull; Слепок по активным позициям</p>
+          </div>
+          <form id="form-new-inventory" class="flex gap-2 w-full sm:w-auto">
+            <input type="text" id="new-inventory-title" required placeholder="Название (напр. Декабрь 2026)" class="flex-1 sm:w-64 px-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+            <button type="submit" id="btn-start-inventory" class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs transition flex items-center gap-1.5 shrink-0">
+              <i data-lucide="plus" class="w-4 h-4"></i> Начать новую
+            </button>
+          </form>
+        </div>
+
+        <div id="inventory-revisions-list" class="flex flex-wrap gap-2">
+          <!-- JS Generated -->
+        </div>
+      </div>
+
+      <!-- Рабочий экран выбранной ревизии -->
+      <div id="inventory-workspace" class="hidden space-y-4">
+        <!-- Прогресс и сводка -->
+        <div class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-xs space-y-3">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <div class="flex items-center gap-2">
+                <h3 id="inventory-active-title" class="text-sm sm:text-base font-bold text-slate-900"></h3>
+                <span id="inventory-active-status-badge" class="status-badge"></span>
+              </div>
+              <p id="inventory-progress-text" class="text-xs text-slate-500 mt-1">Проверено 0 из 0 (0%)</p>
+            </div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <button type="button" id="btn-inventory-bulk-print" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs transition flex items-center gap-1.5">
+                <i data-lucide="printer" class="w-3.5 h-3.5"></i> Печать этикеток
+              </button>
+              <button type="button" id="btn-inventory-complete" class="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs transition flex items-center gap-1.5">
+                <i data-lucide="check-circle" class="w-3.5 h-3.5"></i> Завершить инвентаризацию
+              </button>
+            </div>
+          </div>
+
+          <div class="w-full bg-slate-100 rounded-full h-2.5 overflow-hidden">
+            <div id="inventory-progress-bar" class="bg-indigo-600 h-2.5 rounded-full transition-all duration-300" style="width: 0%"></div>
+          </div>
+
+          <div class="flex flex-wrap gap-3 text-xs">
+            <span class="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 font-semibold">Сходится (OK): <b id="inv-count-ok">0</b></span>
+            <span class="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 font-semibold">Расхождения: <b id="inv-count-mismatch">0</b></span>
+            <span class="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 font-semibold">Не проверено: <b id="inv-count-pending">0</b></span>
+          </div>
+        </div>
+
+        <!-- Фильтры и поиск внутри инвентаризации -->
+        <div class="bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
+          <div class="flex flex-wrap gap-1.5" id="inventory-filter-buttons">
+            <button type="button" data-inv-filter="all" class="inv-filter-btn active px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white">Все</button>
+            <button type="button" data-inv-filter="pending" class="inv-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700">Не проверенные</button>
+            <button type="button" data-inv-filter="mismatch" class="inv-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700">Расхождения</button>
+            <button type="button" data-inv-filter="nodocs" class="inv-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700">Без проверки документов</button>
+          </div>
+          <div class="flex gap-1.5 flex-1 sm:max-w-xs">
+            <input type="text" id="inventory-search" placeholder="Поиск SN, IMEI, Л/С, сотр..." class="flex-1 min-w-0 px-3 py-1.5 text-xs sm:text-sm rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+            <button type="button" onclick="openQrScanner('inventory-search', false)" class="px-3 rounded-xl bg-slate-100 hover:bg-indigo-50 text-slate-700 hover:text-indigo-600 border border-slate-300 transition shrink-0" title="Сканировать камерой">
+              <i data-lucide="camera" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- Список позиций инвентаризации -->
+        <div id="inventory-items-list" class="space-y-2.5">
+          <!-- JS Generated -->
+        </div>
+      </div>
+
+    </div>
+
   </main>
 
   <!-- ================================================================== -->
   <!-- МОБИЛЬНЫЙ НИЖНИЙ ТАБ-БАР (iOS / Android Native-Style Tab Bar)       -->
   <!-- ================================================================== -->
   <nav class="sm:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 px-2 pt-1 pb-[calc(0.25rem+var(--sab))] shadow-lg">
-    <div class="grid grid-cols-5 gap-1">
+    <div class="flex items-center justify-around gap-1">
       
-      <button data-tab="tab-dashboard" class="mobile-nav-link active flex flex-col items-center justify-center py-1.5 px-1 rounded-xl text-slate-500 transition">
+      <button data-tab="tab-dashboard" class="mobile-nav-link active flex-1 flex flex-col items-center justify-center py-1.5 px-1 rounded-xl text-slate-500 transition">
         <i data-lucide="layout-dashboard" class="mobile-nav-icon w-5 h-5 transition-transform"></i>
         <span class="text-[10px] font-semibold mt-0.5">Свод</span>
         <span class="mobile-nav-dot w-1 h-1 rounded-full bg-indigo-600 opacity-0 mt-0.5"></span>
       </button>
 
-      <button data-tab="tab-operations" class="mobile-nav-link flex flex-col items-center justify-center py-1.5 px-1 rounded-xl text-slate-500 transition">
+      <button data-tab="tab-operations" class="mobile-nav-link flex-1 flex flex-col items-center justify-center py-1.5 px-1 rounded-xl text-slate-500 transition">
         <i data-lucide="arrow-left-right" class="mobile-nav-icon w-5 h-5 transition-transform"></i>
         <span class="text-[10px] font-semibold mt-0.5">Ввод</span>
         <span class="mobile-nav-dot w-1 h-1 rounded-full bg-indigo-600 opacity-0 mt-0.5"></span>
       </button>
 
-      <button data-tab="tab-warehouse" class="mobile-nav-link flex flex-col items-center justify-center py-1.5 px-1 rounded-xl text-slate-500 transition">
+      <button data-tab="tab-warehouse" class="mobile-nav-link flex-1 flex flex-col items-center justify-center py-1.5 px-1 rounded-xl text-slate-500 transition">
         <i data-lucide="archive" class="mobile-nav-icon w-5 h-5 transition-transform"></i>
         <span class="text-[10px] font-semibold mt-0.5">Склад</span>
         <span class="mobile-nav-dot w-1 h-1 rounded-full bg-indigo-600 opacity-0 mt-0.5"></span>
       </button>
 
-      <button data-tab="tab-movements" class="mobile-nav-link flex flex-col items-center justify-center py-1.5 px-1 rounded-xl text-slate-500 transition">
+      <button data-tab="tab-movements" class="mobile-nav-link flex-1 flex flex-col items-center justify-center py-1.5 px-1 rounded-xl text-slate-500 transition">
         <i data-lucide="history" class="mobile-nav-icon w-5 h-5 transition-transform"></i>
         <span class="text-[10px] font-semibold mt-0.5">Архив</span>
         <span class="mobile-nav-dot w-1 h-1 rounded-full bg-indigo-600 opacity-0 mt-0.5"></span>
       </button>
 
-      <button data-tab="tab-settings" class="mobile-nav-link flex flex-col items-center justify-center py-1.5 px-1 rounded-xl text-slate-500 transition">
+      <button data-tab="tab-inventory" class="super-editor-only mobile-nav-link flex-1 flex flex-col items-center justify-center py-1.5 px-1 rounded-xl text-slate-500 transition">
+        <i data-lucide="clipboard-check" class="mobile-nav-icon w-5 h-5 transition-transform"></i>
+        <span class="text-[10px] font-semibold mt-0.5">Ревизия</span>
+        <span class="mobile-nav-dot w-1 h-1 rounded-full bg-indigo-600 opacity-0 mt-0.5"></span>
+      </button>
+
+      <button data-tab="tab-settings" class="mobile-nav-link flex-1 flex flex-col items-center justify-center py-1.5 px-1 rounded-xl text-slate-500 transition">
         <i data-lucide="settings" class="mobile-nav-icon w-5 h-5 transition-transform"></i>
         <span class="text-[10px] font-semibold mt-0.5">Настр.</span>
         <span class="mobile-nav-dot w-1 h-1 rounded-full bg-indigo-600 opacity-0 mt-0.5"></span>
@@ -1281,28 +1442,158 @@
     </div>
   </div>
 
-  <!-- Модалка: Хронология перемещений оборудования -->
-  <div id="modal-equipment-history" class="modal-overlay fixed inset-0 z-50 flex items-center justify-center p-4 hidden">
-    <div class="bg-white rounded-2xl max-w-lg w-full p-5 sm:p-6 shadow-2xl space-y-4 border border-slate-200 max-h-[90vh] flex flex-col">
-      <div class="flex items-start justify-between border-b border-slate-100 pb-3">
+  <!-- Модалка: Карточка оборудования (Просмотр + Редактирование для Супер-редактора + Таймлайн) -->
+  <div id="modal-equipment-history" class="modal-overlay fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 hidden">
+    <div class="bg-white rounded-2xl max-w-2xl w-full p-4 sm:p-6 shadow-2xl space-y-4 border border-slate-200 max-h-[92vh] flex flex-col">
+      <div class="flex items-start justify-between border-b border-slate-100 pb-3 gap-2">
         <div>
           <div class="flex items-center gap-2 flex-wrap">
             <span id="history-modal-sn" class="font-mono text-base font-bold text-indigo-600"></span>
             <span id="history-modal-status" class="status-badge"></span>
           </div>
           <p id="history-modal-type" class="text-xs font-semibold text-slate-700 mt-0.5"></p>
-          <p class="text-[11px] text-slate-400">IMEI: <span id="history-modal-imei" class="font-mono font-medium"></span> &bull; Оприходовано: <span id="history-modal-date"></span></p>
+          <p class="text-[11px] text-slate-400">IMEI: <span id="history-modal-imei" class="font-mono font-medium"></span> &bull; <span id="history-modal-date"></span></p>
         </div>
-        <button type="button" id="btn-close-equipment-history" class="text-slate-400 hover:text-slate-600 p-1">
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button type="button" id="btn-card-print-label" class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition flex items-center gap-1" title="Печать этикетки">
+            <i data-lucide="printer" class="w-3.5 h-3.5"></i>
+            <span class="hidden sm:inline">Этикетка</span>
+          </button>
+          <button type="button" id="btn-close-equipment-history" class="text-slate-400 hover:text-slate-600 p-1">
+            <i data-lucide="x" class="w-5 h-5"></i>
+          </button>
+        </div>
+      </div>
+
+      <div class="flex-1 overflow-y-auto pr-1 space-y-5">
+        <!-- Поля карточки (только просмотр для обычных пользователей, редактируемы для Супер-редактора) -->
+        <form id="form-equipment-card" class="space-y-3 bg-slate-50 p-3.5 rounded-2xl border border-slate-200/80">
+          <div class="flex items-center justify-between">
+            <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500">Реквизиты карточки</h4>
+            <span class="super-editor-only text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700">Редактирование (Супер-редактор)</span>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Модель ТМЦ</label>
+              <select id="card-edit-type" class="card-edit-field w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white"></select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">IMEI</label>
+              <input type="text" id="card-edit-imei" class="card-edit-field w-full px-2.5 py-1.5 rounded-lg border border-slate-300 font-mono bg-white">
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Оператор</label>
+              <select id="card-edit-operator" class="card-edit-field w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white">
+                <option value="">Не указан</option>
+                <option value="Altel">Altel</option>
+                <option value="Kcell">Kcell</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Статус</label>
+              <select id="card-edit-status" class="card-edit-field w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white"></select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Склад</label>
+              <input type="text" id="card-edit-warehouse" list="datalist-warehouses" class="card-edit-field w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white">
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Ответственный сотрудник</label>
+              <select id="card-edit-employee" class="card-edit-field w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white"></select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Лицевой счёт (Л/С)</label>
+              <input type="text" id="card-edit-account" class="card-edit-field w-full px-2.5 py-1.5 rounded-lg border border-slate-300 font-mono bg-white">
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Номер наряда (8 цифр)</label>
+              <input type="text" id="card-edit-order" maxlength="8" class="card-edit-field w-full px-2.5 py-1.5 rounded-lg border border-slate-300 font-mono bg-white">
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Дата заказа</label>
+              <input type="date" id="card-edit-order-date" class="card-edit-field w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white">
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Акт приёма-передачи</label>
+              <input type="text" id="card-edit-doc-number" class="card-edit-field w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white">
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Дата акта</label>
+              <input type="date" id="card-edit-doc-date" class="card-edit-field w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white">
+            </div>
+            <div class="flex items-end">
+              <label class="flex w-full items-center gap-2 cursor-pointer font-semibold text-slate-700 bg-white px-2.5 py-1.5 rounded-lg border border-slate-300">
+                <input type="checkbox" id="card-edit-track-trace" class="card-edit-field w-4 h-4 rounded text-indigo-600">
+                <span>В «Track &amp; Trace»</span>
+              </label>
+            </div>
+            <div class="sm:col-span-2">
+              <label class="block text-[11px] font-semibold text-slate-600 mb-1">Комментарий</label>
+              <input type="text" id="card-edit-comments" class="card-edit-field w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white">
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between pt-1">
+            <span id="card-last-inventoried" class="text-[11px] text-slate-400"></span>
+            <button type="submit" id="btn-card-save" class="super-editor-only px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs transition flex items-center gap-1.5">
+              <i data-lucide="save" class="w-3.5 h-3.5"></i> Сохранить изменения
+            </button>
+          </div>
+        </form>
+
+        <div>
+          <h4 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">История перемещений (Таймлайн)</h4>
+          <div id="history-modal-timeline" class="space-y-1">
+            <!-- JS Generated -->
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Модалка: Сканер штрихкодов через камеру -->
+  <div id="modal-qr-scanner" class="modal-overlay fixed inset-0 z-50 flex items-center justify-center p-4 hidden">
+    <div class="bg-white rounded-2xl max-w-md w-full p-4 sm:p-5 shadow-2xl space-y-3 border border-slate-200">
+      <div class="flex items-center justify-between">
+        <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+          <i data-lucide="camera" class="w-4 h-4 text-indigo-600"></i>
+          <span id="qr-scanner-title">Сканирование штрихкода</span>
+        </h3>
+        <button type="button" id="btn-close-qr-scanner" class="text-slate-400 hover:text-slate-600 p-1">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div id="qr-reader" class="w-full rounded-xl overflow-hidden bg-slate-900 min-h-[240px]"></div>
+      <div id="qr-scanner-status" class="text-xs text-slate-500 text-center">Наведите камеру на штрихкод (Code 128 / QR)...</div>
+      <div class="flex justify-end">
+        <button type="button" id="btn-stop-qr-scanner" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">Закрыть камеру</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Модалка: Предпросмотр и печать этикеток (Code 128) -->
+  <div id="modal-print-labels" class="modal-overlay fixed inset-0 z-50 flex items-center justify-center p-4 hidden">
+    <div class="bg-white rounded-2xl max-w-2xl w-full p-4 sm:p-6 shadow-2xl space-y-4 border border-slate-200 max-h-[90vh] flex flex-col">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3 print-hide">
+        <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+          <i data-lucide="printer" class="w-4 h-4 text-indigo-600"></i>
+          Предпросмотр печати этикеток (<span id="print-labels-count">0</span>)
+        </h3>
+        <button type="button" id="btn-close-print-labels" class="text-slate-400 hover:text-slate-600 p-1">
           <i data-lucide="x" class="w-5 h-5"></i>
         </button>
       </div>
 
-      <div class="flex-1 overflow-y-auto pr-1">
-        <h4 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">История перемещений (Таймлайн)</h4>
-        <div id="history-modal-timeline" class="space-y-1">
-          <!-- JS Generated -->
-        </div>
+      <div id="print-labels-sheet" class="flex-1 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-3 p-2 bg-slate-50 rounded-xl">
+        <!-- JS Generated -->
+      </div>
+
+      <div class="flex justify-end gap-2 pt-2 border-t border-slate-100 print-hide">
+        <button type="button" onclick="closePrintLabelsModal()" class="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100">Закрыть</button>
+        <button type="button" onclick="window.print()" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold flex items-center gap-1.5">
+          <i data-lucide="printer" class="w-4 h-4"></i> Распечатать
+        </button>
       </div>
     </div>
   </div>
@@ -1343,7 +1634,7 @@
   <div id="toast-container"></div>
 
   <!-- Скрипты приложения -->
-  <script src="js/db.js?v=1.4.0"></script>
-  <script src="js/app.js?v=1.4.0"></script>
+  <script src="js/db.js?v=1.5.0"></script>
+  <script src="js/app.js?v=1.5.0"></script>
 </body>
 </html>

@@ -1,5 +1,5 @@
 /**
- * app.js — Главный контроллер пользовательского интерфейса (v1.3.0)
+ * app.js — Главный контроллер пользовательского интерфейса (v1.5.0)
  */
 
 const INFLOW_DRAFT_KEY = "draft_inflow_form";
@@ -8,13 +8,18 @@ const UI_DENSITY_KEY = "ui_density";
 
 let statusChartInstance = null;
 let inflowMode = "single"; // "single" | "batch"
-let batchRows = [{ serial_number: "", imei: "" }];
+let batchRows = [{ serial_number: "", imei: "", account_number: "", order_date: "" }];
 let warehouseCurrentPage = 1;
+let activeInventoryId = null;
+let inventoryFilter = "all"; // "all" | "pending" | "mismatch" | "nodocs"
+let currentCardSN = null;
+let qrScannerInstance = null;
+let qrScannerConfig = { targetId: null, continuous: false, lastScanned: "", lastTime: 0 };
 
 // Инициализация при загрузке страницы
 document.addEventListener("DOMContentLoaded", async () => {
   const verEl = document.getElementById("app-version-badge");
-  if (verEl) verEl.textContent = window.APP_VERSION || "v1.4.0";
+  if (verEl) verEl.textContent = window.APP_VERSION || "v1.5.0";
 
   syncThemeUI();
   syncDensityUI();
@@ -44,6 +49,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   initMovements();
   initSettings();
   initQuickModals();
+  initInventory();
+  initQrScanner();
+  initPrintLabels();
   setTodayDates();
   restoreInflowDraftIfExists();
 
@@ -88,6 +96,8 @@ async function silentBackgroundSync() {
       renderMovements();
     } else if (activeTab === "tab-settings" && !(activeEl && activeEl.closest("#tab-settings input, #tab-settings select"))) {
       renderSettings();
+    } else if (activeTab === "tab-inventory" && window.db.isSuperEditorMode() && !(activeEl && activeEl.closest("#tab-inventory input, #tab-inventory textarea"))) {
+      renderInventoryTab();
     }
 
     if (!(activeEl && activeEl.closest("#tab-operations"))) {
@@ -232,6 +242,7 @@ function populateEditorsDatalist() {
 
 function syncEditorModeUI() {
   const isEditor = window.db.isEditorMode();
+  const isSuper = window.db.isSuperEditorMode();
   const editorName = window.db.getEditorName();
   const statusText = document.getElementById("admin-mode-status-text");
   const headerName = document.getElementById("header-editor-name");
@@ -239,15 +250,20 @@ function syncEditorModeUI() {
 
   if (isEditor) {
     document.body.classList.add("editor-enabled", "admin-enabled");
-    if (headerName) headerName.textContent = `Редактор: ${editorName}`;
+    document.body.classList.toggle("super-editor-enabled", isSuper);
+    if (headerName) headerName.textContent = `${isSuper ? "Супер-редактор" : "Редактор"}: ${editorName}`;
     if (statusText) {
-      statusText.innerHTML = `<span class="text-emerald-600 font-bold flex items-center gap-1.5"><i data-lucide="unlock" class="w-4 h-4"></i> РЕЖИМ РЕДАКТОРА (${editorName})</span>`;
+      statusText.innerHTML = `<span class="text-emerald-600 font-bold flex items-center gap-1.5"><i data-lucide="unlock" class="w-4 h-4"></i> ${isSuper ? "СУПЕР-РЕДАКТОР" : "РЕЖИМ РЕДАКТОРА"} (${editorName})</span>`;
     }
   } else {
-    document.body.classList.remove("editor-enabled", "admin-enabled");
+    document.body.classList.remove("editor-enabled", "admin-enabled", "super-editor-enabled");
     if (headerName) headerName.textContent = "";
     if (statusText) {
       statusText.innerHTML = `<span class="text-slate-500 font-medium flex items-center gap-1.5"><i data-lucide="lock" class="w-4 h-4"></i> ТОЛЬКО ПРОСМОТР</span>`;
+    }
+    const activeInv = document.getElementById("tab-inventory");
+    if (activeInv && activeInv.classList.contains("active")) {
+      switchMainTab("tab-dashboard");
     }
   }
 
@@ -309,11 +325,17 @@ function initEditorModeUI() {
       try {
         const nameVal = document.getElementById("input-editor-name").value.trim();
         const pinVal = document.getElementById("input-editor-pin").value.trim();
-        const canonicalName = await window.db.loginEditor(nameVal, pinVal);
+        const loginRes = await window.db.loginEditor(nameVal, pinVal);
+        const canonicalName = loginRes.name;
         if (modal) modal.classList.add("hidden");
         syncEditorModeUI();
         renderAllViews();
-        showToast(`Добро пожаловать, ${canonicalName}! Режим редактора активирован.`, "success");
+        showToast(
+          loginRes.is_super_editor
+            ? `Добро пожаловать, ${canonicalName}! Активирован режим Супер-редактора.`
+            : `Добро пожаловать, ${canonicalName}! Режим редактора активирован.`,
+          "success"
+        );
       } catch (err) {
         showToast(err.message, "error");
       } finally {
@@ -329,6 +351,9 @@ function initEditorModeUI() {
 // 1. Навигация по табам (Десктоп + Мобильный таб-бар)
 // ----------------------------------------------------------------------------
 function switchMainTab(targetId) {
+  if (targetId === "tab-inventory" && !window.db.isSuperEditorMode()) {
+    targetId = "tab-dashboard";
+  }
   const allNavLinks = document.querySelectorAll(".nav-link, .mobile-nav-link");
   const tabPanes = document.querySelectorAll(".tab-pane");
 
@@ -348,6 +373,7 @@ function switchMainTab(targetId) {
   else if (targetId === "tab-warehouse") renderWarehouse();
   else if (targetId === "tab-movements") renderMovements();
   else if (targetId === "tab-operations") refreshFormDropdowns();
+  else if (targetId === "tab-inventory") renderInventoryTab();
   else if (targetId === "tab-settings") renderSettings();
 
   initIcons();
@@ -364,14 +390,20 @@ function initNavigation() {
 }
 
 function setTodayDates() {
-  const today = new Date().toISOString().slice(0, 10);
-  const nowTime = new Date().toISOString().replace("T", " ").slice(0, 16);
+  const now = new Date();
+  const localIso = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString();
+  const today = localIso.slice(0, 10);
+  const nowTime = localIso.replace("T", " ").slice(0, 16);
+  const nowLocalInput = localIso.slice(0, 16);
 
   document.querySelectorAll(".input-today-date").forEach(input => {
     if (!input.value) input.value = today;
   });
   document.querySelectorAll(".input-now-datetime").forEach(input => {
     if (!input.value) input.value = nowTime;
+  });
+  document.querySelectorAll(".input-now-datetime-local").forEach(input => {
+    if (!input.value) input.value = nowLocalInput;
   });
 }
 
@@ -421,37 +453,64 @@ function renderDashboard() {
   document.getElementById("kpi-search-dz").innerText = analytics.kpis.search_dz;
   document.getElementById("kpi-written-off").innerText = analytics.kpis.written_off;
 
-  renderStatusChart(analytics.statusDistribution);
+  renderStatusChart(analytics.warehouseTypeOperatorBreakdown);
   renderEmployeeHoldings(analytics.employeeHoldings);
   renderRecentMovements(analytics.recentMovements);
 }
 
-function renderStatusChart(distribution) {
+function renderStatusChart(breakdown) {
   const ctx = document.getElementById("statusChart");
   if (!ctx) return;
 
-  const labels = distribution.map(d => `${d.name} (${d.count})`);
-  const data = distribution.map(d => d.count);
-  const bgColors = distribution.map(d => d.color);
+  const list = Array.isArray(breakdown) ? breakdown : [];
+  const labels = list.map(d => `${d.type_name} (${d.total})`);
 
   if (statusChartInstance) {
     statusChartInstance.destroy();
   }
 
   statusChartInstance = new Chart(ctx, {
-    type: "doughnut",
+    type: "bar",
     data: {
-      labels: labels,
-      datasets: [{
-        data: data,
-        backgroundColor: bgColors,
-        borderWidth: 2,
-        borderColor: "#ffffff"
-      }]
+      labels: labels.length ? labels : ["Нет остатков на складе"],
+      datasets: [
+        {
+          label: "Altel",
+          data: list.length ? list.map(d => d.Altel) : [0],
+          backgroundColor: "#d946ef",
+          borderRadius: 4
+        },
+        {
+          label: "Kcell",
+          data: list.length ? list.map(d => d.Kcell) : [0],
+          backgroundColor: "#0ea5e9",
+          borderRadius: 4
+        },
+        {
+          label: "Без оператора",
+          data: list.length ? list.map(d => d.none) : [0],
+          backgroundColor: "#94a3b8",
+          borderRadius: 4
+        }
+      ]
     },
     options: {
+      indexAxis: "y",
       responsive: true,
       maintainAspectRatio: false,
+      scales: {
+        x: {
+          stacked: true,
+          beginAtZero: true,
+          ticks: { precision: 0, font: { size: 11 } },
+          grid: { color: "rgba(148, 163, 184, 0.15)" }
+        },
+        y: {
+          stacked: true,
+          ticks: { font: { family: "'Inter', sans-serif", size: 11 } },
+          grid: { display: false }
+        }
+      },
       plugins: {
         legend: {
           position: "bottom",
@@ -465,15 +524,11 @@ function renderStatusChart(distribution) {
         tooltip: {
           callbacks: {
             label: function(context) {
-              const total = context.dataset.data.reduce((a, b) => a + b, 0);
-              const val = context.raw || 0;
-              const pct = total > 0 ? Math.round((val / total) * 100) : 0;
-              return ` ${context.label}: ${val} шт. (${pct}%)`;
+              return ` ${context.dataset.label}: ${context.raw || 0} шт.`;
             }
           }
         }
-      },
-      cutout: "68%"
+      }
     }
   });
 }
@@ -587,6 +642,48 @@ function switchOperationSubtab(targetFormId) {
   refreshFormDropdowns();
 }
 
+function isInflowSubscriberStatus() {
+  const statusEl = document.getElementById("inflow-status");
+  if (!statusEl || statusEl.selectedIndex < 0) return false;
+  const optText = (statusEl.options[statusEl.selectedIndex]?.text || "").trim().toLowerCase();
+  return optText === "у абонента";
+}
+
+function syncInflowSubscriberFields() {
+  const isSub = isInflowSubscriberStatus();
+  const box = document.getElementById("inflow-subscriber-fields");
+  const singleAccWrap = document.getElementById("inflow-sub-single-account-wrap");
+  const accInput = document.getElementById("inflow-sub-account");
+  const orderDateInput = document.getElementById("inflow-sub-order-date");
+  const thead = document.getElementById("inflow-batch-thead");
+
+  if (box) box.classList.toggle("hidden", !isSub);
+  if (singleAccWrap) singleAccWrap.classList.toggle("hidden", inflowMode === "batch");
+  if (accInput) accInput.required = isSub && inflowMode === "single";
+  if (orderDateInput) orderDateInput.required = isSub && inflowMode === "single";
+
+  if (thead) {
+    thead.innerHTML = isSub
+      ? `<tr>
+          <th class="px-3 py-2 text-left w-10">#</th>
+          <th class="px-3 py-2 text-left">Серийный номер *</th>
+          <th class="px-3 py-2 text-left">IMEI</th>
+          <th class="px-3 py-2 text-left">Л/С *</th>
+          <th class="px-3 py-2 text-left">Дата заказа</th>
+          <th class="px-3 py-2 w-10"></th>
+        </tr>`
+      : `<tr>
+          <th class="px-3 py-2 text-left w-10">#</th>
+          <th class="px-3 py-2 text-left">Серийный номер *</th>
+          <th class="px-3 py-2 text-left">IMEI (необяз.)</th>
+          <th class="px-3 py-2 w-10"></th>
+        </tr>`;
+  }
+  if (inflowMode === "batch") {
+    renderBatchRows();
+  }
+}
+
 function setInflowMode(mode) {
   inflowMode = mode === "batch" ? "batch" : "single";
   const btnSingle = document.getElementById("btn-inflow-mode-single");
@@ -601,7 +698,6 @@ function setInflowMode(mode) {
     if (singleFields) singleFields.classList.add("hidden");
     if (batchFields) batchFields.classList.remove("hidden");
     if (snInput) snInput.required = false;
-    renderBatchRows();
   } else {
     if (btnSingle) btnSingle.className = "inflow-mode-btn active px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-indigo-600 shadow-2xs transition";
     if (btnBatch) btnBatch.className = "inflow-mode-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-indigo-600 transition";
@@ -609,6 +705,7 @@ function setInflowMode(mode) {
     if (batchFields) batchFields.classList.add("hidden");
     if (snInput) snInput.required = true;
   }
+  syncInflowSubscriberFields();
 }
 
 function renderBatchRows() {
@@ -617,13 +714,16 @@ function renderBatchRows() {
   if (!tbody) return;
 
   if (batchRows.length === 0) {
-    batchRows = [{ serial_number: "", imei: "" }];
+    batchRows = [{ serial_number: "", imei: "", account_number: "", order_date: "" }];
   }
 
   const validCount = batchRows.filter(r => r.serial_number && r.serial_number.trim()).length;
   if (countEl) countEl.textContent = `Позиций: ${validCount}`;
 
   const isEditor = window.db.isEditorMode();
+  const isSub = isInflowSubscriberStatus();
+  const defaultOrderDate = document.getElementById("inflow-sub-order-date")?.value || new Date().toISOString().slice(0, 10);
+
   tbody.innerHTML = batchRows.map((row, idx) => `
     <tr class="border-b border-slate-100 last:border-0">
       <td class="px-3 py-1.5 text-xs text-slate-400 font-mono">${idx + 1}</td>
@@ -633,6 +733,14 @@ function renderBatchRows() {
       <td class="px-2 py-1.5">
         <input type="text" data-batch-idx="${idx}" data-batch-field="imei" value="${escapeAttr(row.imei)}" ${!isEditor ? "disabled" : ""} placeholder="IMEI (необяз.)" class="batch-row-input w-full px-2.5 py-1.5 text-xs font-mono rounded-lg border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:outline-none">
       </td>
+      ${isSub ? `
+        <td class="px-2 py-1.5">
+          <input type="text" data-batch-idx="${idx}" data-batch-field="account_number" value="${escapeAttr(row.account_number)}" ${!isEditor ? "disabled" : ""} placeholder="Лицевой счёт" class="batch-row-input w-full px-2.5 py-1.5 text-xs font-mono rounded-lg border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+        </td>
+        <td class="px-2 py-1.5">
+          <input type="date" data-batch-idx="${idx}" data-batch-field="order_date" value="${escapeAttr(row.order_date || defaultOrderDate)}" ${!isEditor ? "disabled" : ""} class="batch-row-input w-full px-2 py-1.5 text-xs rounded-lg border border-slate-300 focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+        </td>
+      ` : ""}
       <td class="px-2 py-1.5 text-right">
         <button type="button" onclick="removeBatchRow(${idx})" class="editor-only p-1 text-slate-400 hover:text-rose-600 rounded transition" title="Удалить строку">
           <i data-lucide="x" class="w-4 h-4"></i>
@@ -662,14 +770,14 @@ function escapeAttr(val) {
 }
 
 function addBatchRow() {
-  batchRows.push({ serial_number: "", imei: "" });
+  batchRows.push({ serial_number: "", imei: "", account_number: "", order_date: "" });
   renderBatchRows();
   saveInflowDraft();
 }
 
 function removeBatchRow(idx) {
   if (batchRows.length <= 1) {
-    batchRows = [{ serial_number: "", imei: "" }];
+    batchRows = [{ serial_number: "", imei: "", account_number: "", order_date: "" }];
   } else {
     batchRows.splice(idx, 1);
   }
@@ -681,11 +789,16 @@ function parseBatchPasteText(text) {
   const lines = String(text || "").split(/\r?\n/).map(l => l.trim()).filter(Boolean);
   const parsed = [];
   lines.forEach(line => {
-    const parts = line.split(/[;\t,\s]+/).map(p => p.trim()).filter(Boolean);
-    if (parts.length > 0) {
+    const hasDelim = /[;\t]/.test(line);
+    const parts = hasDelim
+      ? line.split(/[;\t]/).map(p => p.trim())
+      : line.split(/[,\s]+/).map(p => p.trim()).filter(Boolean);
+    if (parts.length > 0 && parts[0]) {
       parsed.push({
         serial_number: parts[0],
-        imei: parts[1] || ""
+        imei: parts[1] || "",
+        account_number: parts[2] || "",
+        order_date: parts[3] || ""
       });
     }
   });
@@ -701,6 +814,9 @@ function saveInflowDraft() {
       operator: document.getElementById("inflow-operator")?.value || "",
       warehouse: document.getElementById("inflow-warehouse")?.value || "Основной склад",
       status_id: document.getElementById("inflow-status")?.value || "",
+      sub_account: document.getElementById("inflow-sub-account")?.value || "",
+      sub_order_date: document.getElementById("inflow-sub-order-date")?.value || "",
+      sub_order: document.getElementById("inflow-sub-order")?.value || "",
       doc_number: document.getElementById("inflow-doc-number")?.value || "",
       doc_date: document.getElementById("inflow-doc-date")?.value || "",
       track_trace: Boolean(document.getElementById("inflow-track-trace")?.checked),
@@ -710,7 +826,7 @@ function saveInflowDraft() {
       batch_paste: document.getElementById("inflow-batch-paste")?.value || "",
       batch_rows: batchRows
     };
-    const hasContent = draft.sn.trim() || draft.imei.trim() || draft.doc_number.trim() || draft.notes.trim() || draft.batch_paste.trim() || batchRows.some(r => r.serial_number.trim());
+    const hasContent = draft.sn.trim() || draft.imei.trim() || draft.sub_account.trim() || draft.doc_number.trim() || draft.notes.trim() || draft.batch_paste.trim() || batchRows.some(r => r.serial_number.trim());
     if (hasContent) {
       localStorage.setItem(INFLOW_DRAFT_KEY, JSON.stringify(draft));
     }
@@ -735,6 +851,9 @@ function restoreInflowDraftIfExists() {
     if (d.operator !== undefined) document.getElementById("inflow-operator").value = d.operator;
     if (d.warehouse) document.getElementById("inflow-warehouse").value = d.warehouse;
     if (d.status_id) document.getElementById("inflow-status").value = d.status_id;
+    if (d.sub_account !== undefined && document.getElementById("inflow-sub-account")) document.getElementById("inflow-sub-account").value = d.sub_account;
+    if (d.sub_order_date !== undefined && document.getElementById("inflow-sub-order-date")) document.getElementById("inflow-sub-order-date").value = d.sub_order_date;
+    if (d.sub_order !== undefined && document.getElementById("inflow-sub-order")) document.getElementById("inflow-sub-order").value = d.sub_order;
     if (d.doc_number !== undefined) document.getElementById("inflow-doc-number").value = d.doc_number;
     if (d.doc_date !== undefined) document.getElementById("inflow-doc-date").value = d.doc_date;
     if (document.getElementById("inflow-track-trace")) document.getElementById("inflow-track-trace").checked = Boolean(d.track_trace);
@@ -799,15 +918,24 @@ function initForms() {
     });
   }
 
+  const inflowStatusSel = document.getElementById("inflow-status");
+  if (inflowStatusSel) {
+    inflowStatusSel.addEventListener("change", () => {
+      syncInflowSubscriberFields();
+      saveInflowDraft();
+    });
+  }
+
   const btnClearDraft = document.getElementById("btn-clear-inflow-draft");
   if (btnClearDraft) {
     btnClearDraft.addEventListener("click", () => {
       clearInflowDraft();
       document.getElementById("form-inflow").reset();
       document.getElementById("inflow-warehouse").value = "Основной склад";
-      batchRows = [{ serial_number: "", imei: "" }];
+      batchRows = [{ serial_number: "", imei: "", account_number: "", order_date: "" }];
       setInflowMode("single");
       setTodayDates();
+      syncInflowSubscriberFields();
       showToast("Черновик очищен", "info");
     });
   }
@@ -835,6 +963,9 @@ function initForms() {
         const docDate = document.getElementById("inflow-doc-date").value;
         const inTrackTrace = document.getElementById("inflow-track-trace").checked;
         const notes = document.getElementById("inflow-notes").value.trim();
+        const subAccount = document.getElementById("inflow-sub-account")?.value.trim() || "";
+        const subOrderDate = document.getElementById("inflow-sub-order-date")?.value || "";
+        const subOrder = document.getElementById("inflow-sub-order")?.value.trim() || "";
 
         if (inflowMode === "batch") {
           let itemsToSave = batchRows.filter(r => r.serial_number && r.serial_number.trim());
@@ -849,6 +980,7 @@ function initForms() {
             operator: operator || null,
             warehouse_name: warehouseName,
             received_date: date,
+            order_date: subOrderDate || date || null,
             receipt_doc_number: docNumber || null,
             receipt_doc_date: docDate || null,
             in_track_trace: inTrackTrace
@@ -858,7 +990,7 @@ function initForms() {
           clearInflowDraft();
           formInflow.reset();
           document.getElementById("inflow-warehouse").value = warehouseName;
-          batchRows = [{ serial_number: "", imei: "" }];
+          batchRows = [{ serial_number: "", imei: "", account_number: "", order_date: "" }];
           renderBatchRows();
           setTodayDates();
           refreshFormDropdowns();
@@ -875,6 +1007,9 @@ function initForms() {
             status_id: statusId,
             warehouse_name: warehouseName,
             received_date: date,
+            current_account_number: subAccount || null,
+            order_date: subOrderDate || null,
+            current_order_number: subOrder || null,
             receipt_doc_number: docNumber || null,
             receipt_doc_date: docDate || null,
             in_track_trace: inTrackTrace
@@ -1107,6 +1242,14 @@ function initForms() {
         });
 
         showToast(`Операция «${processType}» для ${sn} проведена!`, "success");
+        const printBanner = document.getElementById("return-print-banner");
+        const printSnEl = document.getElementById("return-print-sn");
+        const printBtn = document.getElementById("btn-print-returned-label");
+        if (printBanner && printSnEl && printBtn) {
+          printSnEl.textContent = sn;
+          printBtn.onclick = () => openPrintLabelsModal([sn]);
+          printBanner.classList.remove("hidden");
+        }
         formReturn.reset();
         document.getElementById("return-warehouse").value = warehouseName;
         setTodayDates();
@@ -1195,6 +1338,8 @@ function refreshFormDropdowns() {
     });
     whDatalist.innerHTML = Array.from(whSet).map(w => `<option value="${w}"></option>`).join("");
   }
+
+  syncInflowSubscriberFields();
 }
 
 function setupSNPreview(inputId, previewBoxId, submitBtnId, onFoundCallback) {
@@ -1517,8 +1662,8 @@ function renderWarehouse() {
         return `
           <div class="bg-white rounded-2xl border border-slate-200/80 p-3.5 shadow-xs space-y-2.5">
             <div class="flex items-center justify-between gap-2 border-b border-slate-100 pb-2">
-              <span class="font-mono font-bold text-sm text-indigo-600 truncate">${item.serial_number}</span>
-              <span class="status-badge shrink-0" style="background-color: ${item.status_bg}; color: ${item.status_text};" onclick="openEquipmentHistoryModal('${item.serial_number}')">
+              <button type="button" onclick="openEquipmentHistoryModal('${escapeAttr(item.serial_number)}')" class="font-mono font-bold text-sm text-indigo-600 hover:underline truncate text-left">${item.serial_number}</button>
+              <span class="status-badge shrink-0" style="background-color: ${item.status_bg}; color: ${item.status_text};" onclick="openEquipmentHistoryModal('${escapeAttr(item.serial_number)}')">
                 <span class="status-dot" style="background-color: ${item.status_color};"></span>
                 ${item.status_name}
               </span>
@@ -1584,7 +1729,7 @@ function renderWarehouse() {
         return `
           <tr class="hover:bg-slate-50 transition border-b border-gray-100 last:border-0 group">
             <td class="px-3 py-3">
-              <div class="font-mono font-bold text-xs text-indigo-600">${item.serial_number}</div>
+              <button type="button" onclick="openEquipmentHistoryModal('${escapeAttr(item.serial_number)}')" class="font-mono font-bold text-xs text-indigo-600 hover:underline text-left">${item.serial_number}</button>
               <div class="font-mono text-[11px] text-gray-400 mt-0.5">${item.imei || '—'}</div>
             </td>
             <td class="px-3 py-3 text-xs font-medium text-gray-800">
@@ -2233,6 +2378,51 @@ function initQuickModals() {
   if (btnCloseHistory && modalHistory) {
     btnCloseHistory.addEventListener("click", () => modalHistory.classList.add("hidden"));
   }
+
+  const btnCardPrint = document.getElementById("btn-card-print-label");
+  if (btnCardPrint) {
+    btnCardPrint.addEventListener("click", () => {
+      if (currentCardSN) openPrintLabelsModal([currentCardSN]);
+    });
+  }
+
+  const formCard = document.getElementById("form-equipment-card");
+  if (formCard) {
+    formCard.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!currentCardSN || !window.db.isSuperEditorMode()) return;
+      const saveBtn = document.getElementById("btn-card-save");
+      setButtonLoading(saveBtn, true, "Сохранение...");
+      try {
+        await window.db.updateEquipmentFull(currentCardSN, {
+          equipment_type_id: document.getElementById("card-edit-type").value,
+          imei: document.getElementById("card-edit-imei").value.trim() || null,
+          operator: document.getElementById("card-edit-operator").value || null,
+          status_id: document.getElementById("card-edit-status").value,
+          warehouse_name: document.getElementById("card-edit-warehouse").value.trim() || null,
+          current_employee_id: document.getElementById("card-edit-employee").value || null,
+          current_account_number: document.getElementById("card-edit-account").value.trim() || null,
+          current_order_number: document.getElementById("card-edit-order").value.trim() || null,
+          order_date: document.getElementById("card-edit-order-date").value || null,
+          receipt_doc_number: document.getElementById("card-edit-doc-number").value.trim() || null,
+          receipt_doc_date: document.getElementById("card-edit-doc-date").value || null,
+          in_track_trace: document.getElementById("card-edit-track-trace").checked,
+          comments: document.getElementById("card-edit-comments").value.trim() || null
+        });
+        showToast(`Карточка ${currentCardSN} сохранена`, "success");
+        openEquipmentHistoryModal(currentCardSN);
+        renderWarehouse();
+        renderDashboard();
+        if (activeInventoryId && window.db.isSuperEditorMode()) {
+          renderInventoryWorkspace();
+        }
+      } catch (err) {
+        showToast(err.message, "error");
+      } finally {
+        setButtonLoading(saveBtn, false);
+      }
+    });
+  }
 }
 
 function openEquipmentHistoryModal(sn) {
@@ -2245,6 +2435,7 @@ function openEquipmentHistoryModal(sn) {
     return;
   }
 
+  currentCardSN = eq.serial_number;
   document.getElementById("history-modal-sn").innerText = eq.serial_number;
   document.getElementById("history-modal-type").innerText = eq.type_name;
   document.getElementById("history-modal-imei").innerText = eq.imei || "—";
@@ -2258,6 +2449,53 @@ function openEquipmentHistoryModal(sn) {
   statusEl.style.backgroundColor = eq.status_bg;
   statusEl.style.color = eq.status_text;
   statusEl.innerHTML = `<span class="status-dot" style="background-color: ${eq.status_color};"></span> ${eq.status_name}`;
+
+  // Заполняем форму карточки оборудования
+  const isSuper = window.db.isSuperEditorMode();
+  const typeSel = document.getElementById("card-edit-type");
+  const statusSel = document.getElementById("card-edit-status");
+  const empSel = document.getElementById("card-edit-employee");
+
+  if (typeSel) {
+    typeSel.innerHTML = window.db.getEquipmentTypes().map(t => `<option value="${t.id}">${t.name}</option>`).join("");
+    typeSel.value = eq.equipment_type_id || "";
+  }
+  if (statusSel) {
+    statusSel.innerHTML = window.db.getStatuses().map(s => `<option value="${s.id}">${s.name}</option>`).join("");
+    statusSel.value = eq.status_id || "";
+  }
+  if (empSel) {
+    empSel.innerHTML = '<option value="">— Не привязан —</option>' +
+      window.db.getEmployees(true).map(e => `<option value="${e.id}">${e.full_name}${e.status === "archived" ? " (архив)" : ""}</option>`).join("");
+    empSel.value = eq.current_employee_id || "";
+  }
+
+  const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = val ?? ""; };
+  setVal("card-edit-imei", eq.imei || "");
+  setVal("card-edit-operator", eq.operator || "");
+  setVal("card-edit-warehouse", eq.warehouse_name || "");
+  setVal("card-edit-account", eq.current_account_number || "");
+  setVal("card-edit-order", eq.current_order_number || "");
+  setVal("card-edit-order-date", eq.order_date || "");
+  setVal("card-edit-doc-number", eq.receipt_doc_number || "");
+  setVal("card-edit-doc-date", eq.receipt_doc_date || "");
+  setVal("card-edit-comments", eq.comments || "");
+  const chkTT = document.getElementById("card-edit-track-trace");
+  if (chkTT) chkTT.checked = Boolean(eq.in_track_trace);
+
+  const lastInvEl = document.getElementById("card-last-inventoried");
+  if (lastInvEl) {
+    lastInvEl.textContent = eq.last_inventoried_at
+      ? `Последняя сверка: ${String(eq.last_inventoried_at).replace("T", " ").slice(0, 16)}`
+      : "Инвентаризация: не проводилась";
+  }
+
+  const formCard = document.getElementById("form-equipment-card");
+  if (formCard) {
+    formCard.querySelectorAll("input, select, textarea").forEach(el => {
+      el.disabled = !isSuper;
+    });
+  }
 
   const movements = window.db.getMovementsByEquipment(sn);
   const timelineContainer = document.getElementById("history-modal-timeline");
@@ -2317,4 +2555,552 @@ function showToast(message, type = "success") {
     toast.style.transform = "translateY(-10px) scale(0.95)";
     setTimeout(() => toast.remove(), 200);
   }, 3500);
+}
+
+// ----------------------------------------------------------------------------
+// 9. Модуль «Инвентаризация» (строго Супер-редактор)
+// ----------------------------------------------------------------------------
+function initInventory() {
+  const formNew = document.getElementById("form-new-inventory");
+  if (formNew) {
+    formNew.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!window.db.isSuperEditorMode()) return;
+      const titleInput = document.getElementById("new-inventory-title");
+      const title = titleInput?.value.trim();
+      const btn = formNew.querySelector("button[type='submit']");
+      setButtonLoading(btn, true, "Создание...");
+      try {
+        const created = await window.db.createInventory(title);
+        if (titleInput) titleInput.value = "";
+        activeInventoryId = created.id;
+        showToast(`Ревизия «${created.title}» создана`, "success");
+        await renderInventoryTab();
+      } catch (err) {
+        showToast(err.message, "error");
+      } finally {
+        setButtonLoading(btn, false);
+      }
+    });
+  }
+
+  const searchInp = document.getElementById("inventory-search");
+  if (searchInp) {
+    searchInp.addEventListener("input", () => renderInventoryWorkspace());
+  }
+
+  const filterWrap = document.getElementById("inventory-filter-buttons");
+  if (filterWrap) {
+    filterWrap.querySelectorAll(".inv-filter-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        setInventoryFilter(btn.getAttribute("data-inv-filter"));
+      });
+    });
+  }
+
+  const btnBulkPrint = document.getElementById("btn-inventory-bulk-print");
+  if (btnBulkPrint) {
+    btnBulkPrint.addEventListener("click", bulkPrintInventoryLabels);
+  }
+
+  const btnComplete = document.getElementById("btn-inventory-complete");
+  if (btnComplete) {
+    btnComplete.addEventListener("click", completeActiveInventory);
+  }
+}
+
+async function renderInventoryTab() {
+  if (!window.db.isSuperEditorMode()) return;
+  try {
+    await window.db.refreshInventories();
+  } catch (e) {
+    showToast("Ошибка загрузки инвентаризаций: " + e.message, "error");
+  }
+
+  const listEl = document.getElementById("inventory-revisions-list");
+  const inventories = window.db.getInventories();
+
+  if (!activeInventoryId && inventories.length > 0) {
+    const activeRev = inventories.find(inv => inv.status === "in_progress") || inventories[0];
+    activeInventoryId = activeRev.id;
+  }
+
+  if (listEl) {
+    if (inventories.length === 0) {
+      listEl.innerHTML = `<p class="text-xs text-slate-400 italic">Ревизий пока нет. Создайте первую выше.</p>`;
+    } else {
+      listEl.innerHTML = inventories.map(inv => {
+        const isSelected = Number(inv.id) === Number(activeInventoryId);
+        const isDone = inv.status === "completed";
+        return `
+          <button type="button" onclick="selectInventory(${inv.id})" class="px-3 py-2 rounded-xl border text-left transition flex items-center gap-2 ${isSelected ? 'border-indigo-500 bg-indigo-50/70 text-indigo-800 shadow-2xs' : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'}">
+            <span class="w-2 h-2 rounded-full ${isDone ? 'bg-emerald-500' : 'bg-amber-500'}"></span>
+            <span class="text-xs font-semibold">${escapeAttr(inv.title)}</span>
+            <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">${isDone ? 'Завершена' : 'В работе'}</span>
+          </button>
+        `;
+      }).join("");
+    }
+  }
+
+  renderInventoryWorkspace();
+}
+
+function selectInventory(id) {
+  activeInventoryId = id;
+  renderInventoryTab();
+}
+
+function setInventoryFilter(filter) {
+  inventoryFilter = filter || "all";
+  document.querySelectorAll(".inv-filter-btn").forEach(btn => {
+    const active = btn.getAttribute("data-inv-filter") === inventoryFilter;
+    btn.className = active
+      ? "inv-filter-btn active px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white"
+      : "inv-filter-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-600";
+  });
+  renderInventoryWorkspace();
+}
+
+function renderInventoryWorkspace() {
+  const workspace = document.getElementById("inventory-workspace");
+  if (!workspace || !window.db.isSuperEditorMode()) return;
+
+  const inv = window.db.getInventories().find(i => Number(i.id) === Number(activeInventoryId));
+  if (!inv) {
+    workspace.classList.add("hidden");
+    return;
+  }
+  workspace.classList.remove("hidden");
+
+  const isCompleted = inv.status === "completed";
+  document.getElementById("inventory-active-title").textContent = inv.title;
+  const badge = document.getElementById("inventory-active-status-badge");
+  if (badge) {
+    badge.textContent = isCompleted ? "Завершена" : "В работе";
+    badge.className = isCompleted
+      ? "px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-700"
+      : "px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800";
+  }
+
+  const btnComplete = document.getElementById("btn-inventory-complete");
+  if (btnComplete) btnComplete.classList.toggle("hidden", isCompleted);
+
+  const items = window.db.getInventoryItems(inv.id);
+  const total = items.length;
+  const okCount = items.filter(i => i.check_result === "ok").length;
+  const mismatchCount = items.filter(i => i.check_result === "mismatch").length;
+  const pendingCount = items.filter(i => !i.check_result || i.check_result === "pending").length;
+  const checkedCount = okCount + mismatchCount;
+  const pct = total > 0 ? Math.round((checkedCount / total) * 100) : 0;
+
+  document.getElementById("inventory-progress-text").textContent = `Проверено ${checkedCount} из ${total} (${pct}%)`;
+  document.getElementById("inventory-progress-bar").style.width = `${pct}%`;
+  document.getElementById("inv-count-ok").textContent = okCount;
+  document.getElementById("inv-count-mismatch").textContent = mismatchCount;
+  document.getElementById("inv-count-pending").textContent = pendingCount;
+
+  const eqMap = new Map(window.db.getEquipmentWithDetails().map(e => [e.serial_number, e]));
+  const query = (document.getElementById("inventory-search")?.value || "").toLowerCase().trim();
+
+  let filtered = items.map(item => ({
+    ...item,
+    eq: eqMap.get(item.equipment_sn) || null
+  }));
+
+  if (inventoryFilter === "pending") {
+    filtered = filtered.filter(i => !i.check_result || i.check_result === "pending");
+  } else if (inventoryFilter === "mismatch") {
+    filtered = filtered.filter(i => i.check_result === "mismatch");
+  } else if (inventoryFilter === "nodocs") {
+    filtered = filtered.filter(i => !i.docs_checked);
+  }
+
+  if (query) {
+    filtered = filtered.filter(i => {
+      const eq = i.eq;
+      return (
+        i.equipment_sn.toLowerCase().includes(query) ||
+        (eq?.imei && eq.imei.toLowerCase().includes(query)) ||
+        (eq?.current_account_number && eq.current_account_number.toLowerCase().includes(query)) ||
+        (eq?.employee_name && eq.employee_name.toLowerCase().includes(query)) ||
+        (eq?.type_name && eq.type_name.toLowerCase().includes(query))
+      );
+    });
+  }
+
+  const container = document.getElementById("inventory-items-list");
+  if (!container) return;
+
+  if (filtered.length === 0) {
+    container.innerHTML = `<div class="bg-white rounded-2xl border border-slate-200 p-6 text-center text-xs text-slate-400">Позиции не найдены</div>`;
+    return;
+  }
+
+  const quickTags = ["Нет аренды", "Снято за долг", "Передано без оформления", "Нет документов"];
+
+  container.innerHTML = filtered.map(item => {
+    const eq = item.eq;
+    const isOk = item.check_result === "ok";
+    const isMismatch = item.check_result === "mismatch";
+    const rowBorder = isOk
+      ? "border-emerald-300 bg-emerald-50/30"
+      : isMismatch
+        ? "border-rose-300 bg-rose-50/30"
+        : "border-slate-200/80 bg-white";
+
+    const holderInfo = eq
+      ? (eq.employee_name !== "—" ? eq.employee_name : (eq.current_account_number ? `Л/С: ${eq.current_account_number}` : (eq.warehouse_name || "—")))
+      : "—";
+
+    return `
+      <div class="rounded-2xl border ${rowBorder} p-3.5 shadow-2xs space-y-2.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2 min-w-0">
+            <button type="button" onclick="openEquipmentHistoryModal('${escapeAttr(item.equipment_sn)}')" class="font-mono font-bold text-sm text-indigo-600 hover:underline">${item.equipment_sn}</button>
+            <span class="text-xs font-semibold text-slate-800">${eq ? eq.type_name : "—"}</span>
+            ${eq?.operator ? renderOperatorBadge(eq.operator) : ""}
+            <span class="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-medium">${item.system_status_snapshot || (eq?.status_name || "—")}</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button type="button" onclick="openPrintLabelsModal(['${escapeAttr(item.equipment_sn)}'])" class="px-2 py-1 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 text-[11px] font-medium inline-flex items-center gap-1" title="Печать этикетки">
+              <i data-lucide="printer" class="w-3.5 h-3.5"></i> Этикетка
+            </button>
+            <button type="button" onclick="openEquipmentHistoryModal('${escapeAttr(item.equipment_sn)}')" class="px-2 py-1 rounded-lg border border-indigo-200 text-indigo-600 hover:bg-indigo-50 text-[11px] font-semibold">
+              Открыть карточку
+            </button>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-500">
+          <span>Держатель / Л/С: <b class="text-slate-700">${holderInfo}</b></span>
+          ${eq?.current_order_number ? `<span>Наряд: <b class="font-mono text-slate-700">${eq.current_order_number}</b></span>` : ""}
+          ${eq?.receipt_doc_number ? `<span>Акт: <b class="text-slate-700">${eq.receipt_doc_number}</b></span>` : ""}
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100">
+          <label class="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+            <input type="checkbox" ${item.docs_checked ? "checked" : ""} ${isCompleted ? "disabled" : ""} onchange="toggleInventoryDocs(${item.id}, this.checked)" class="w-4 h-4 text-indigo-600 rounded">
+            Документы проверены
+          </label>
+          ${!isCompleted ? `
+            <div class="flex items-center gap-2">
+              <button type="button" onclick="markInventoryOk(${item.id}, '${escapeAttr(item.equipment_sn)}')" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition inline-flex items-center gap-1 ${isOk ? 'bg-emerald-600 text-white' : 'bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100'}">
+                <i data-lucide="check" class="w-3.5 h-3.5"></i> Всё ОК
+              </button>
+              <button type="button" onclick="markInventoryMismatch(${item.id})" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition inline-flex items-center gap-1 ${isMismatch ? 'bg-rose-600 text-white' : 'bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100'}">
+                <i data-lucide="alert-triangle" class="w-3.5 h-3.5"></i> Расхождение
+              </button>
+            </div>
+          ` : `<span class="text-xs font-bold ${isOk ? 'text-emerald-600' : isMismatch ? 'text-rose-600' : 'text-slate-400'}">${isOk ? 'ОК' : isMismatch ? 'Расхождение' : 'Не проверено'}</span>`}
+        </div>
+
+        ${isMismatch || item.comment ? `
+          <div class="bg-rose-50/70 border border-rose-200 rounded-xl p-2.5 space-y-2">
+            ${!isCompleted ? `
+              <div class="flex flex-wrap gap-1.5">
+                ${quickTags.map(tag => `<button type="button" onclick="applyInventoryTag(${item.id}, '${escapeAttr(tag)}')" class="px-2 py-0.5 rounded-md bg-white border border-rose-200 text-[11px] font-medium text-rose-700 hover:bg-rose-100">${tag}</button>`).join("")}
+              </div>
+            ` : ""}
+            <div class="flex gap-2">
+              <input type="text" id="inv-comment-${item.id}" value="${escapeAttr(item.comment || "")}" ${isCompleted ? "disabled" : ""} placeholder="Комментарий по расхождению..." class="flex-1 px-2.5 py-1.5 text-xs rounded-lg border border-rose-200 bg-white focus:outline-none">
+              ${!isCompleted ? `<button type="button" onclick="saveInventoryComment(${item.id})" class="px-3 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700">Сохранить</button>` : ""}
+            </div>
+          </div>
+        ` : ""}
+      </div>
+    `;
+  }).join("");
+
+  initIcons();
+}
+
+async function toggleInventoryDocs(itemId, checked) {
+  try {
+    await window.db.updateInventoryItem(itemId, { docs_checked: checked });
+  } catch (err) {
+    showToast(err.message, "error");
+    renderInventoryWorkspace();
+  }
+}
+
+async function markInventoryOk(itemId, sn) {
+  try {
+    await window.db.updateInventoryItem(itemId, {
+      check_result: "ok",
+      docs_checked: true,
+      equipment_sn: sn
+    });
+    renderInventoryWorkspace();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+async function markInventoryMismatch(itemId) {
+  try {
+    await window.db.updateInventoryItem(itemId, { check_result: "mismatch" });
+    renderInventoryWorkspace();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+async function applyInventoryTag(itemId, tagText) {
+  const inp = document.getElementById(`inv-comment-${itemId}`);
+  const current = inp ? inp.value.trim() : "";
+  const next = current ? `${current}; ${tagText}` : tagText;
+  if (inp) inp.value = next;
+  await saveInventoryComment(itemId);
+}
+
+async function saveInventoryComment(itemId) {
+  const inp = document.getElementById(`inv-comment-${itemId}`);
+  const comment = inp ? inp.value.trim() : "";
+  try {
+    await window.db.updateInventoryItem(itemId, { comment, check_result: "mismatch" });
+    showToast("Комментарий сохранён", "success");
+    renderInventoryWorkspace();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+function bulkPrintInventoryLabels() {
+  if (!activeInventoryId) return;
+  const items = window.db.getInventoryItems(activeInventoryId);
+  const query = (document.getElementById("inventory-search")?.value || "").toLowerCase().trim();
+  let list = items;
+  if (inventoryFilter === "pending") list = list.filter(i => !i.check_result || i.check_result === "pending");
+  else if (inventoryFilter === "mismatch") list = list.filter(i => i.check_result === "mismatch");
+  else if (inventoryFilter === "nodocs") list = list.filter(i => !i.docs_checked);
+  if (query) list = list.filter(i => i.equipment_sn.toLowerCase().includes(query));
+
+  const sns = list.map(i => i.equipment_sn);
+  if (sns.length === 0) {
+    showToast("Нет позиций для печати этикеток", "info");
+    return;
+  }
+  openPrintLabelsModal(sns);
+}
+
+async function completeActiveInventory() {
+  if (!activeInventoryId) return;
+  if (!confirm("Завершить текущую инвентаризацию и зафиксировать результат в архиве?")) return;
+  try {
+    await window.db.completeInventory(activeInventoryId);
+    showToast("Инвентаризация завершена", "success");
+    await renderInventoryTab();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+// ----------------------------------------------------------------------------
+// 10. Встроенный сканер штрихкодов (html5-qrcode)
+// ----------------------------------------------------------------------------
+function initQrScanner() {
+  document.querySelectorAll(".btn-scan-barcode").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const targetId = btn.getAttribute("data-scan-target");
+      const mode = btn.getAttribute("data-scan-mode") || "single";
+      openQrScanner(targetId, mode === "batch");
+    });
+  });
+
+  const btnClose = document.getElementById("btn-close-qr-scanner");
+  const btnStop = document.getElementById("btn-stop-qr-scanner");
+  if (btnClose) btnClose.addEventListener("click", closeQrScanner);
+  if (btnStop) btnStop.addEventListener("click", closeQrScanner);
+}
+
+function playScanFeedback() {
+  try {
+    if (navigator.vibrate) navigator.vibrate(80);
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (AudioCtx) {
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.value = 1040;
+      gain.gain.value = 0.08;
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      setTimeout(() => { osc.stop(); ctx.close(); }, 90);
+    }
+  } catch (e) {}
+}
+
+async function openQrScanner(targetId, continuous = false) {
+  if (typeof Html5Qrcode === "undefined") {
+    showToast("Библиотека сканера не загружена. Проверьте подключение к интернету.", "error");
+    return;
+  }
+
+  const modal = document.getElementById("modal-qr-scanner");
+  const titleEl = document.getElementById("qr-scanner-title");
+  const statusEl = document.getElementById("qr-scanner-status");
+  if (!modal) return;
+
+  qrScannerConfig = { targetId, continuous, lastScanned: "", lastTime: 0 };
+  if (titleEl) {
+    titleEl.textContent = continuous ? "Потоковое сканирование в партию" : "Сканирование штрихкода";
+  }
+  if (statusEl) {
+    statusEl.textContent = continuous
+      ? "Наведите камеру на штрихкоды — каждый код добавится новой строкой"
+      : "Наведите камеру на штрихкод / серийный номер";
+  }
+
+  modal.classList.remove("hidden");
+  await closeQrScanner(false);
+
+  try {
+    const formats = typeof Html5QrcodeSupportedFormats !== "undefined"
+      ? [
+          Html5QrcodeSupportedFormats.CODE_128,
+          Html5QrcodeSupportedFormats.CODE_39,
+          Html5QrcodeSupportedFormats.EAN_13,
+          Html5QrcodeSupportedFormats.QR_CODE
+        ]
+      : undefined;
+
+    qrScannerInstance = new Html5Qrcode("qr-reader", formats ? { formatsToSupport: formats, verbose: false } : false);
+    await qrScannerInstance.start(
+      { facingMode: "environment" },
+      { fps: 10, qrbox: { width: 250, height: 140 } },
+      async (decodedText) => {
+        const code = String(decodedText || "").trim();
+        if (!code) return;
+        const now = Date.now();
+        if (code === qrScannerConfig.lastScanned && now - qrScannerConfig.lastTime < 1800) return;
+        qrScannerConfig.lastScanned = code;
+        qrScannerConfig.lastTime = now;
+
+        playScanFeedback();
+
+        if (qrScannerConfig.continuous) {
+          const exists = batchRows.some(r => (r.serial_number || "").trim().toLowerCase() === code.toLowerCase());
+          if (exists) {
+            if (statusEl) statusEl.textContent = `Дубликат пропущен: ${code}`;
+            showToast(`S/N ${code} уже есть в списке партии`, "info");
+            return;
+          }
+          if (batchRows.length === 1 && !batchRows[0].serial_number.trim() && !batchRows[0].imei.trim()) {
+            batchRows[0].serial_number = code;
+          } else {
+            batchRows.push({ serial_number: code, imei: "", account_number: "", order_date: "" });
+          }
+          renderBatchRows();
+          saveInflowDraft();
+          if (statusEl) statusEl.textContent = `Добавлен: ${code} (всего: ${batchRows.filter(r => r.serial_number.trim()).length})`;
+          showToast(`Добавлен S/N: ${code}`, "success");
+        } else {
+          const targetEl = document.getElementById(qrScannerConfig.targetId);
+          if (targetEl) {
+            targetEl.value = code;
+            targetEl.dispatchEvent(new Event("input", { bubbles: true }));
+          }
+          await closeQrScanner(true);
+          showToast(`Считан код: ${code}`, "success");
+        }
+      }
+    );
+  } catch (err) {
+    if (statusEl) statusEl.textContent = "Не удалось запустить камеру: " + (err?.message || err);
+    showToast("Не удалось открыть камеру. Проверьте разрешения браузера.", "error");
+  }
+}
+
+async function closeQrScanner(hideModal = true) {
+  if (qrScannerInstance) {
+    try {
+      await qrScannerInstance.stop();
+    } catch (e) {}
+    try {
+      qrScannerInstance.clear();
+    } catch (e) {}
+    qrScannerInstance = null;
+  }
+  if (hideModal) {
+    const modal = document.getElementById("modal-qr-scanner");
+    if (modal) modal.classList.add("hidden");
+  }
+}
+
+// ----------------------------------------------------------------------------
+// 11. Генерация и печать этикеток (JsBarcode Code 128)
+// ----------------------------------------------------------------------------
+function initPrintLabels() {
+  const btnClose = document.getElementById("btn-close-print-labels");
+  const modal = document.getElementById("modal-print-labels");
+  if (btnClose && modal) {
+    btnClose.addEventListener("click", closePrintLabelsModal);
+  }
+}
+
+function closePrintLabelsModal() {
+  const modal = document.getElementById("modal-print-labels");
+  if (modal) modal.classList.add("hidden");
+}
+
+function openPrintLabelsModal(serialNumbers) {
+  const sns = Array.from(new Set((serialNumbers || []).map(s => String(s || "").trim()).filter(Boolean)));
+  if (sns.length === 0) return;
+
+  if (typeof JsBarcode === "undefined") {
+    showToast("Библиотека печати штрихкодов не загружена", "error");
+    return;
+  }
+
+  const eqMap = new Map(window.db.getEquipmentWithDetails().map(e => [e.serial_number.toLowerCase(), e]));
+  const sheet = document.getElementById("print-labels-sheet");
+  const countEl = document.getElementById("print-labels-count");
+  const modal = document.getElementById("modal-print-labels");
+  if (!sheet || !modal) return;
+
+  if (countEl) countEl.textContent = `(${sns.length} шт.)`;
+
+  sheet.innerHTML = sns.map((sn, idx) => {
+    const eq = eqMap.get(sn.toLowerCase());
+    const last4 = sn.length > 4 ? `...${sn.slice(-4)}` : sn;
+    const rawModel = eq?.type_name || "Оборудование";
+    const shortModel = rawModel.length > 26 ? `${rawModel.slice(0, 24)}..` : rawModel;
+    const recDate = eq?.received_date || "—";
+
+    return `
+      <div class="barcode-label-card">
+        <svg id="barcode-svg-${idx}" class="w-full"></svg>
+        <div class="barcode-label-meta">
+          <div class="font-mono font-bold text-xs tracking-wider text-slate-900">${escapeAttr(last4)}</div>
+          <div class="text-[10px] font-semibold text-slate-800 truncate">${escapeAttr(shortModel)}</div>
+          <div class="text-[9px] text-slate-500 font-mono">${escapeAttr(recDate)}</div>
+        </div>
+      </div>
+    `;
+  }).join("");
+
+  sns.forEach((sn, idx) => {
+    const svgEl = document.getElementById(`barcode-svg-${idx}`);
+    if (svgEl) {
+      try {
+        JsBarcode(svgEl, sn, {
+          format: "CODE128",
+          width: 1.5,
+          height: 36,
+          displayValue: false,
+          margin: 2,
+          background: "#ffffff",
+          lineColor: "#000000"
+        });
+      } catch (e) {
+        svgEl.outerHTML = `<div class="text-[10px] font-mono text-rose-600">${escapeAttr(sn)}</div>`;
+      }
+    }
+  });
+
+  modal.classList.remove("hidden");
+  initIcons();
 }

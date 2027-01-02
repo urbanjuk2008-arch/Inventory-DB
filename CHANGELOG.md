@@ -1,6 +1,37 @@
-# Changelog & AI Handoff Summary — Current Version: `v1.4.0`
+# Changelog & AI Handoff Summary — Current Version: `v1.5.0`
 
 > **Versioning Policy (SemVer):** Every future code/bugfix release must bump `APP_VERSION` in `js/db.js` (`v1.3.1` for fixes, `v1.4.0` for new features) and document all changes under that version in `CHANGELOG.md`.
+
+---
+
+## `v1.5.0` — Subscriber Inflow, Native Pickers, Dashboard Breakdown, Super-Editor Card, Inventory, Camera Scanner & Label Printing
+
+### 1. Inflow with Initial Status «у абонента» (Airtable Migration)
+- Added dynamic `#inflow-subscriber-fields` in Form 1 (`#form-inflow`) when status «у абонента» is selected: required `current_account_number`, `order_date` (`<input type="date">`, defaults to today), and optional 8-digit `current_order_number` (`/^[1-9]\d{7}$/`).
+- In Batch mode, added per-row `account_number` and `order_date` inputs and 4-column paste parsing (`SN; IMEI; Лицевой_счет; Дата_заказа`). Saved to both `equipment` and `movements`.
+
+### 2. Native Datetime Pickers in Issue & Return Forms
+- Replaced manual text datetime inputs in Form 2 (`#issue-datetime`) and Form 4 (`#return-datetime`) with native `<input type="datetime-local">` pickers (`.input-now-datetime-local`, auto-filled with current local time) and iOS Safari CSS normalization.
+
+### 3. Dashboard Optimization (Issue #4)
+- Filtered `employeeHoldings` to show only active employees currently holding `> 0` items.
+- Replaced the status doughnut chart with a horizontal stacked bar chart (`warehouseTypeOperatorBreakdown`) showing warehouse stock (`«на складе»`) per `equipment_types` split by `Altel`, `Kcell`, and `Без оператора`.
+
+### 4. Equipment Card Modal & Super-Editor Permissions
+- Stored `editor_is_super` in `sessionStorage` (`isSuperEditorMode()`) and toggled `body.super-editor-enabled`.
+- Made `serial_number` clickable on Warehouse (desktop table & mobile cards) to open `#modal-equipment-history`.
+- Added full equipment card fields (`#form-equipment-card`): read-only for viewers and normal editors, editable with audit movement logging (`updateEquipmentFull()`) for super-editors only.
+
+### 5. Inventory Module (`#tab-inventory`, Super-Editor Only)
+- Added `#tab-inventory` navigation and workspace strictly hidden (`body:not(.super-editor-enabled) .super-editor-only`) from everyone except super-editors.
+- Supports creating multiple revisions (`inventories` + snapshot `inventory_items` excluding written-off / full-transfer items), progress bar, filters (`Все`, `Не проверенные`, `Расхождения`, `Без проверки документов`), search + camera scan, `docs_checked`, `Всё ОК` (updates `equipment.last_inventoried_at`), `Расхождение` with quick-tag comment buttons, opening the equipment card, and completing revisions.
+
+### 6. Camera Barcode Scanner (`html5-qrcode@2.3.8`)
+- Added camera barcode scanning (`facingMode: "environment"`, `CODE_128`, `CODE_39`, `EAN_13`, `QR_CODE`) with audio/vibration feedback and guaranteed `stop()` on close for Warehouse search, Form 1 (single & continuous batch scan), Form 2/3/4 SN fields, and Inventory search.
+
+### 7. Barcode Label Generation & Printing (`JsBarcode@3.11.6`)
+- Added `#modal-print-labels` and `@media print` CSS for Code 128 barcode labels (full `serial_number` encoded, 3 lines below: `...last4`, short model name, `received_date`).
+- Accessible from the Equipment Card modal, Form 4 Return success banner (`#return-print-banner`), and Inventory (single-item & bulk sheet print).
 
 ---
 
