@@ -1,6 +1,12 @@
-# Changelog & AI Handoff Summary — Current Version: `v1.5.7`
+# Changelog & AI Handoff Summary — Current Version: `v1.5.8`
 
 > **Versioning Policy (SemVer):** Every future code/bugfix release must bump `APP_VERSION` in `js/db.js` (`v1.3.1` for fixes, `v1.4.0` for new features) and document all changes under that version in `CHANGELOG.md`.
+
+---
+
+## `v1.5.8` — Sync Badge Label Changed to «Live»
+- Replaced «Синхронизировано» with «Live» in `#sync-status-badge` (`index.html` and `js/app.js`).
+- Bumped `APP_VERSION` and cache-busting `?v=1.5.8` query strings.
 
 ---
 

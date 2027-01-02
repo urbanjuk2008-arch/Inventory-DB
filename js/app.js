@@ -1,5 +1,5 @@
 /**
- * app.js — Главный контроллер пользовательского интерфейса (v1.5.7)
+ * app.js — Главный контроллер пользовательского интерфейса (v1.5.8)
  */
 
 const INFLOW_DRAFT_KEY = "draft_inflow_form";
@@ -20,7 +20,7 @@ let qrScannerConfig = { targetId: null, continuous: false, lastScanned: "", last
 // Инициализация при загрузке страницы
 document.addEventListener("DOMContentLoaded", async () => {
   const verEl = document.getElementById("app-version-badge");
-  if (verEl) verEl.textContent = window.APP_VERSION || "v1.5.7";
+  if (verEl) verEl.textContent = window.APP_VERSION || "v1.5.8";
 
   syncThemeUI();
   syncDensityUI();
@@ -138,7 +138,7 @@ function updateSyncStatusBadge(status) {
     badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-rose-500"></span><span class="hidden xl:inline">Ошибка</span>`;
   } else {
     badge.className = "inline-flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/80";
-    badge.innerHTML = `<span class="relative flex h-2 w-2"><span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span><span class="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span></span><span class="hidden xl:inline">Синхронизировано</span>`;
+    badge.innerHTML = `<span class="relative flex h-2 w-2"><span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span><span class="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span></span><span class="hidden xl:inline">Live</span>`;
   }
 }
 
