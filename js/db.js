@@ -5,7 +5,7 @@
  * Запись/обновление/удаление защищены RLS по заголовку x-editor-pin.
  */
 
-const APP_VERSION = "v1.5.3";
+const APP_VERSION = "v1.5.4";
 window.APP_VERSION = APP_VERSION;
 
 const SUPABASE_URL = "https://rzjliungudkglppduhcc.supabase.co";
@@ -192,7 +192,10 @@ class InventoryDatabase {
     this._setSyncStatus("saving");
     try {
       const client = this._getReadClient();
-      const [stRes, typesRes, empRes, eqRes, movRes, metaRes, edRes] = await Promise.all([
+      const isSuper = this.isSuperEditorMode();
+      const writeClient = isSuper ? this._getWriteClient() : null;
+
+      const queries = [
         client.from("statuses").select("*").order("id", { ascending: true }),
         client.from("equipment_types").select("*").order("id", { ascending: true }),
         client.from("employees").select("*").order("id", { ascending: true }),
@@ -200,7 +203,15 @@ class InventoryDatabase {
         client.from("movements").select("*").order("id", { ascending: true }),
         client.from("meta").select("*"),
         client.from("editors").select("id, name, is_active").eq("is_active", true).order("id", { ascending: true })
-      ]);
+      ];
+
+      if (isSuper && writeClient) {
+        queries.push(writeClient.from("inventories").select("*").order("id", { ascending: false }));
+        queries.push(writeClient.from("inventory_items").select("*").order("id", { ascending: true }));
+      }
+
+      const results = await Promise.all(queries);
+      const [stRes, typesRes, empRes, eqRes, movRes, metaRes, edRes, invRes, invItemsRes] = results;
 
       if (stRes.error) throw stRes.error;
       if (typesRes.error) throw typesRes.error;
@@ -216,13 +227,9 @@ class InventoryDatabase {
         equipment: eqRes.data || [],
         movements: movRes.data || [],
         editors: (!edRes.error && edRes.data) ? edRes.data : [],
-        inventories: [],
-        inventory_items: []
+        inventories: (isSuper && invRes && !invRes.error && invRes.data) ? invRes.data : [],
+        inventory_items: (isSuper && invItemsRes && !invItemsRes.error && invItemsRes.data) ? invItemsRes.data : []
       };
-
-      if (this.isSuperEditorMode()) {
-        await this.refreshInventories();
-      }
 
       const nextMeta = {};
       (metaRes.data || []).forEach(row => {

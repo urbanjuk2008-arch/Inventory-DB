@@ -337,15 +337,27 @@ html.dark .preview-box {
   border-color: #334155;
 }
 
+html, body {
+  overflow-x: clip;
+  max-width: 100%;
+}
 /* ============================================================================
    КОМПАКТНЫЙ РЕЖИМ (html.compact)
    ============================================================================ */
+html.compact header > div > div {
+  height: 46px !important;
+}
+
 html.compact main {
   max-width: 100% !important;
-  padding-top: 0.45rem !important;
-  padding-bottom: 0.45rem !important;
-  padding-left: 0.65rem !important;
-  padding-right: 0.65rem !important;
+  padding-top: 0.35rem !important;
+  padding-bottom: 0.35rem !important;
+  padding-left: 0.5rem !important;
+  padding-right: 0.5rem !important;
+}
+
+html.compact #statusChart {
+  max-height: 205px !important;
 }
 
 html.compact .space-y-6 > :not([hidden]) ~ :not([hidden]),

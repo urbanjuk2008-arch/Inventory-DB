@@ -1,6 +1,14 @@
-# Changelog & AI Handoff Summary — Current Version: `v1.5.3`
+# Changelog & AI Handoff Summary — Current Version: `v1.5.4`
 
 > **Versioning Policy (SemVer):** Every future code/bugfix release must bump `APP_VERSION` in `js/db.js` (`v1.3.1` for fixes, `v1.4.0` for new features) and document all changes under that version in `CHANGELOG.md`.
+
+---
+
+## `v1.5.4` — Camera Transition Fix, Zero Horizontal Overflow, Header Optimization & Faster DB Sync
+- Fixed `Html5Qrcode` `"cannot transition to a new state, already under transition"` error by adding `qrScannerBusy` concurrency lock, atomic instance teardown (`_stopQrInstanceOnly()` with `getState()` check), and fixing `start()` first argument (`{ facingMode: "environment" }`).
+- Eliminated horizontal page overflow (`overflow-x: clip` on `html, body`) and optimized header/top navigation buttons so all 6 tabs + sync/editor controls fit cleanly without horizontal scrolling; tightened `html.compact` vertical spacing.
+- Sped up initial load & refresh: parallelized `inventories` + `inventory_items` inside `Promise.all` (for Super-Editors), deferred `html5-qrcode` (via jsDelivr) & `JsBarcode` script loading, and changed `renderAllViews()` to render only the active tab on load.
+- Bumped `APP_VERSION` and cache-busting `?v=1.5.4` query strings.
 
 ---
 

@@ -1,5 +1,5 @@
 /**
- * app.js — Главный контроллер пользовательского интерфейса (v1.5.3)
+ * app.js — Главный контроллер пользовательского интерфейса (v1.5.4)
  */
 
 const INFLOW_DRAFT_KEY = "draft_inflow_form";
@@ -14,12 +14,13 @@ let activeInventoryId = null;
 let inventoryFilter = "all"; // "all" | "pending" | "mismatch" | "nodocs"
 let currentCardSN = null;
 let qrScannerInstance = null;
+let qrScannerBusy = false;
 let qrScannerConfig = { targetId: null, continuous: false, lastScanned: "", lastTime: 0 };
 
 // Инициализация при загрузке страницы
 document.addEventListener("DOMContentLoaded", async () => {
   const verEl = document.getElementById("app-version-badge");
-  if (verEl) verEl.textContent = window.APP_VERSION || "v1.5.3";
+  if (verEl) verEl.textContent = window.APP_VERSION || "v1.5.4";
 
   syncThemeUI();
   syncDensityUI();
@@ -110,10 +111,14 @@ async function silentBackgroundSync() {
 }
 
 function renderAllViews() {
-  renderDashboard();
-  renderWarehouse();
-  renderMovements();
-  renderSettings();
+  const activeTab = document.querySelector(".tab-pane.active")?.id || "tab-dashboard";
+  if (activeTab === "tab-dashboard") renderDashboard();
+  else if (activeTab === "tab-warehouse") renderWarehouse();
+  else if (activeTab === "tab-movements") renderMovements();
+  else if (activeTab === "tab-settings") renderSettings();
+  else if (activeTab === "tab-inventory" && window.db.isSuperEditorMode()) renderInventoryTab();
+  else renderDashboard();
+
   refreshFormDropdowns();
   populateEditorsDatalist();
   initIcons();
@@ -123,17 +128,17 @@ function updateSyncStatusBadge(status) {
   const badge = document.getElementById("sync-status-badge");
   if (!badge) return;
   if (status === "saving") {
-    badge.className = "inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200/80";
-    badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span><span class="hidden lg:inline">Сохранение...</span>`;
+    badge.className = "inline-flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200/80";
+    badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span><span class="hidden xl:inline">Сохранение...</span>`;
   } else if (status === "offline") {
-    badge.className = "inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-300";
-    badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-rose-600 animate-pulse"></span><span class="hidden lg:inline">Ошибка сети</span>`;
+    badge.className = "inline-flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-300";
+    badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-rose-600 animate-pulse"></span><span class="hidden xl:inline">Ошибка сети</span>`;
   } else if (status === "error") {
-    badge.className = "inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200/80";
-    badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-rose-500"></span><span class="hidden lg:inline">Ошибка</span>`;
+    badge.className = "inline-flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200/80";
+    badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-rose-500"></span><span class="hidden xl:inline">Ошибка</span>`;
   } else {
-    badge.className = "inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/80";
-    badge.innerHTML = `<span class="relative flex h-2 w-2"><span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span><span class="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span></span><span class="hidden lg:inline">Синхронизировано</span>`;
+    badge.className = "inline-flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/80";
+    badge.innerHTML = `<span class="relative flex h-2 w-2"><span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span><span class="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span></span><span class="hidden xl:inline">Синхронизировано</span>`;
   }
 }
 
@@ -2939,11 +2944,16 @@ async function openQrScanner(targetId, continuous = false) {
     showToast("Библиотека сканера не загружена. Проверьте подключение к интернету.", "error");
     return;
   }
+  if (qrScannerBusy) return;
+  qrScannerBusy = true;
 
   const modal = document.getElementById("modal-qr-scanner");
   const titleEl = document.getElementById("qr-scanner-title");
   const statusEl = document.getElementById("qr-scanner-status");
-  if (!modal) return;
+  if (!modal) {
+    qrScannerBusy = false;
+    return;
+  }
 
   qrScannerConfig = { targetId, continuous, lastScanned: "", lastTime: 0 };
   if (titleEl) {
@@ -2956,9 +2966,13 @@ async function openQrScanner(targetId, continuous = false) {
   }
 
   modal.classList.remove("hidden");
-  await closeQrScanner(false);
 
   try {
+    if (qrScannerInstance) {
+      await _stopQrInstanceOnly();
+      await new Promise(r => setTimeout(r, 150));
+    }
+
     const formats = typeof Html5QrcodeSupportedFormats !== "undefined"
       ? [
           Html5QrcodeSupportedFormats.CODE_128,
@@ -2970,14 +2984,18 @@ async function openQrScanner(targetId, continuous = false) {
     let candidateCount = 0;
 
     qrScannerInstance = new Html5Qrcode("qr-reader", formats ? { formatsToSupport: formats, verbose: false } : false);
-    const scanConfig = {
+    const baseConfig = {
       fps: 12,
-      qrbox: { width: 260, height: 95 },
+      qrbox: { width: 250, height: 95 },
       disableFlip: false
     };
+    const hdConfig = {
+      ...baseConfig,
+      videoConstraints: { facingMode: "environment", width: { ideal: 1280 }, height: { ideal: 720 } }
+    };
+
     const onDecodeSuccess = async (decodedText) => {
       const code = String(decodedText || "").trim();
-      // Отсеиваем мусорные считывания (слишком короткие, с пробелами/переносами или ссылки)
       if (!code || code.length < 5 || /\s/.test(code) || /^https?:\/\//i.test(code)) return;
 
       const isValidImei = /^\d{15}$/.test(code);
@@ -3050,37 +3068,57 @@ async function openQrScanner(targetId, continuous = false) {
     };
 
     try {
-      await qrScannerInstance.start(
-        { facingMode: "environment", width: { ideal: 1280 }, height: { ideal: 720 } },
-        scanConfig,
-        onDecodeSuccess
-      );
+      await qrScannerInstance.start({ facingMode: "environment" }, hdConfig, onDecodeSuccess);
     } catch (constraintErr) {
-      await qrScannerInstance.start(
-        { facingMode: "environment" },
-        scanConfig,
-        onDecodeSuccess
-      );
+      // Если камера не поддерживает videoConstraints или предыдущий поток не до конца освобождён
+      await new Promise(r => setTimeout(r, 150));
+      if (qrScannerInstance) {
+        await qrScannerInstance.start({ facingMode: "environment" }, baseConfig, onDecodeSuccess);
+      }
     }
   } catch (err) {
     if (statusEl) statusEl.textContent = "Не удалось запустить камеру: " + (err?.message || err);
     showToast("Не удалось открыть камеру. Проверьте разрешения браузера.", "error");
+    await _stopQrInstanceOnly();
+  } finally {
+    qrScannerBusy = false;
   }
 }
 
+async function _stopQrInstanceOnly() {
+  const inst = qrScannerInstance;
+  qrScannerInstance = null;
+  if (!inst) return;
+  try {
+    const state = typeof inst.getState === "function" ? inst.getState() : 2;
+    if (state === 2 || state === 3) {
+      await inst.stop();
+    }
+  } catch (e) {}
+  try {
+    inst.clear();
+  } catch (e) {}
+}
+
 async function closeQrScanner(hideModal = true) {
-  if (qrScannerInstance) {
-    try {
-      await qrScannerInstance.stop();
-    } catch (e) {}
-    try {
-      qrScannerInstance.clear();
-    } catch (e) {}
-    qrScannerInstance = null;
+  if (qrScannerBusy) {
+    // Даём текущему start() завершиться, но модалку при запросе пользователя прячем сразу
+    if (hideModal) {
+      const modal = document.getElementById("modal-qr-scanner");
+      if (modal) modal.classList.add("hidden");
+    }
+    setTimeout(() => { _stopQrInstanceOnly(); }, 250);
+    return;
   }
-  if (hideModal) {
-    const modal = document.getElementById("modal-qr-scanner");
-    if (modal) modal.classList.add("hidden");
+  qrScannerBusy = true;
+  try {
+    await _stopQrInstanceOnly();
+  } finally {
+    qrScannerBusy = false;
+    if (hideModal) {
+      const modal = document.getElementById("modal-qr-scanner");
+      if (modal) modal.classList.add("hidden");
+    }
   }
 }
 
