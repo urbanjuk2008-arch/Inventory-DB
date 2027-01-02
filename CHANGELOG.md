@@ -1,6 +1,13 @@
-# Changelog & AI Handoff Summary — Current Version: `v1.5.4`
+# Changelog & AI Handoff Summary — Current Version: `v1.5.5`
 
 > **Versioning Policy (SemVer):** Every future code/bugfix release must bump `APP_VERSION` in `js/db.js` (`v1.3.1` for fixes, `v1.4.0` for new features) and document all changes under that version in `CHANGELOG.md`.
+
+---
+
+## `v1.5.5` — Responsive Desktop Nav Labels & Overflow-Free Header
+- Added responsive short labels (`Свод`, `Ввод`, `Архив`, `Ревизия`, `Опции`) and `flex-wrap` inside the desktop `<nav>` so buttons never overflow their container at any desktop/tablet width (`sm`–`xl`), while keeping the mobile bottom bar unchanged.
+- Changed header height to `min-h-13 sm:min-h-14` (`min-height: 46px; height: auto` in `html.compact`) so wrapped nav rows never clip.
+- Bumped `APP_VERSION` and cache-busting `?v=1.5.5` query strings.
 
 ---
 

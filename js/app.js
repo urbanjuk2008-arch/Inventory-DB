@@ -1,5 +1,5 @@
 /**
- * app.js — Главный контроллер пользовательского интерфейса (v1.5.4)
+ * app.js — Главный контроллер пользовательского интерфейса (v1.5.5)
  */
 
 const INFLOW_DRAFT_KEY = "draft_inflow_form";
@@ -20,7 +20,7 @@ let qrScannerConfig = { targetId: null, continuous: false, lastScanned: "", last
 // Инициализация при загрузке страницы
 document.addEventListener("DOMContentLoaded", async () => {
   const verEl = document.getElementById("app-version-badge");
-  if (verEl) verEl.textContent = window.APP_VERSION || "v1.5.4";
+  if (verEl) verEl.textContent = window.APP_VERSION || "v1.5.5";
 
   syncThemeUI();
   syncDensityUI();
