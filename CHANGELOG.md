@@ -1,6 +1,14 @@
-# Changelog & AI Handoff Summary — Current Version: `v1.5.2`
+# Changelog & AI Handoff Summary — Current Version: `v1.5.3`
 
 > **Versioning Policy (SemVer):** Every future code/bugfix release must bump `APP_VERSION` in `js/db.js` (`v1.3.1` for fixes, `v1.4.0` for new features) and document all changes under that version in `CHANGELOG.md`.
+
+---
+
+## `v1.5.3` — IMEI-First Barcode Labels & Hardened Camera Scanner
+- Switched `openPrintLabelsModal()` to encode **IMEI** in `CODE128` (falling back to `serial_number` only when IMEI is absent), with crisp unstretched SVG sizing and `IMEI ...XXXX` / `SN ...XXXX` footer.
+- Hardened `openQrScanner()`: restricted to `CODE_128` and `QR_CODE` (removed noisy `CODE_39` / `EAN_13`), narrowed scan box (`260x95`), requested 1280×720 camera stream, filtered whitespace/URLs, and required 2 consistent frames for non-15-digit codes.
+- Added `window.db.findEquipmentByCode(code)` so scanning an **IMEI** in Forms 2/3/4 automatically resolves to the device's `serial_number`, and batch continuous scanning places 15-digit IMEIs directly into the `imei` column.
+- Bumped `APP_VERSION` and cache-busting `?v=1.5.3` query strings.
 
 ---
 

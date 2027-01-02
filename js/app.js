@@ -1,5 +1,5 @@
 /**
- * app.js — Главный контроллер пользовательского интерфейса (v1.5.2)
+ * app.js — Главный контроллер пользовательского интерфейса (v1.5.3)
  */
 
 const INFLOW_DRAFT_KEY = "draft_inflow_form";
@@ -19,7 +19,7 @@ let qrScannerConfig = { targetId: null, continuous: false, lastScanned: "", last
 // Инициализация при загрузке страницы
 document.addEventListener("DOMContentLoaded", async () => {
   const verEl = document.getElementById("app-version-badge");
-  if (verEl) verEl.textContent = window.APP_VERSION || "v1.5.2";
+  if (verEl) verEl.textContent = window.APP_VERSION || "v1.5.3";
 
   syncThemeUI();
   syncDensityUI();
@@ -1358,7 +1358,9 @@ function setupSNPreview(inputId, previewBoxId, submitBtnId, onFoundCallback) {
       return;
     }
 
-    const eq = window.db.getEquipmentWithDetails().find(e => e.serial_number.toLowerCase() === sn.toLowerCase());
+    const eq = window.db.getEquipmentWithDetails().find(
+      e => e.serial_number.toLowerCase() === sn.toLowerCase() || (e.imei && e.imei.trim().toLowerCase() === sn.toLowerCase())
+    );
     if (eq) {
       previewBox.classList.add("has-data");
       previewBox.innerHTML = `
@@ -2960,53 +2962,106 @@ async function openQrScanner(targetId, continuous = false) {
     const formats = typeof Html5QrcodeSupportedFormats !== "undefined"
       ? [
           Html5QrcodeSupportedFormats.CODE_128,
-          Html5QrcodeSupportedFormats.CODE_39,
-          Html5QrcodeSupportedFormats.EAN_13,
           Html5QrcodeSupportedFormats.QR_CODE
         ]
       : undefined;
 
+    let candidateCode = "";
+    let candidateCount = 0;
+
     qrScannerInstance = new Html5Qrcode("qr-reader", formats ? { formatsToSupport: formats, verbose: false } : false);
-    await qrScannerInstance.start(
-      { facingMode: "environment" },
-      { fps: 10, qrbox: { width: 250, height: 140 } },
-      async (decodedText) => {
-        const code = String(decodedText || "").trim();
-        if (!code) return;
-        const now = Date.now();
-        if (code === qrScannerConfig.lastScanned && now - qrScannerConfig.lastTime < 1800) return;
-        qrScannerConfig.lastScanned = code;
-        qrScannerConfig.lastTime = now;
+    const scanConfig = {
+      fps: 12,
+      qrbox: { width: 260, height: 95 },
+      disableFlip: false
+    };
+    const onDecodeSuccess = async (decodedText) => {
+      const code = String(decodedText || "").trim();
+      // Отсеиваем мусорные считывания (слишком короткие, с пробелами/переносами или ссылки)
+      if (!code || code.length < 5 || /\s/.test(code) || /^https?:\/\//i.test(code)) return;
 
-        playScanFeedback();
-
-        if (qrScannerConfig.continuous) {
-          const exists = batchRows.some(r => (r.serial_number || "").trim().toLowerCase() === code.toLowerCase());
-          if (exists) {
-            if (statusEl) statusEl.textContent = `Дубликат пропущен: ${code}`;
-            showToast(`S/N ${code} уже есть в списке партии`, "info");
-            return;
-          }
-          if (batchRows.length === 1 && !batchRows[0].serial_number.trim() && !batchRows[0].imei.trim()) {
-            batchRows[0].serial_number = code;
-          } else {
-            batchRows.push({ serial_number: code, imei: "", account_number: "", order_date: "" });
-          }
-          renderBatchRows();
-          saveInflowDraft();
-          if (statusEl) statusEl.textContent = `Добавлен: ${code} (всего: ${batchRows.filter(r => r.serial_number.trim()).length})`;
-          showToast(`Добавлен S/N: ${code}`, "success");
+      const isValidImei = /^\d{15}$/.test(code);
+      if (!isValidImei) {
+        if (code === candidateCode) {
+          candidateCount++;
         } else {
-          const targetEl = document.getElementById(qrScannerConfig.targetId);
-          if (targetEl) {
-            targetEl.value = code;
-            targetEl.dispatchEvent(new Event("input", { bubbles: true }));
-          }
-          await closeQrScanner(true);
-          showToast(`Считан код: ${code}`, "success");
+          candidateCode = code;
+          candidateCount = 1;
         }
+        if (candidateCount < 2) return;
       }
-    );
+
+      const now = Date.now();
+      if (code === qrScannerConfig.lastScanned && now - qrScannerConfig.lastTime < 1800) return;
+      qrScannerConfig.lastScanned = code;
+      qrScannerConfig.lastTime = now;
+      candidateCode = "";
+      candidateCount = 0;
+
+      playScanFeedback();
+
+      if (qrScannerConfig.continuous) {
+        const exists = batchRows.some(r =>
+          (r.serial_number || "").trim().toLowerCase() === code.toLowerCase() ||
+          (r.imei || "").trim().toLowerCase() === code.toLowerCase()
+        );
+        if (exists) {
+          if (statusEl) statusEl.textContent = `Дубликат пропущен: ${code}`;
+          showToast(`Код ${code} уже есть в списке партии`, "info");
+          return;
+        }
+        const fieldKey = isValidImei ? "imei" : "serial_number";
+        if (batchRows.length === 1 && !batchRows[0].serial_number.trim() && !batchRows[0].imei.trim()) {
+          batchRows[0][fieldKey] = code;
+        } else {
+          batchRows.push({
+            serial_number: isValidImei ? "" : code,
+            imei: isValidImei ? code : "",
+            account_number: "",
+            order_date: ""
+          });
+        }
+        renderBatchRows();
+        saveInflowDraft();
+        if (statusEl) statusEl.textContent = `Добавлен ${isValidImei ? "IMEI" : "S/N"}: ${code} (строк: ${batchRows.length})`;
+        showToast(`Добавлен ${isValidImei ? "IMEI" : "S/N"}: ${code}`, "success");
+      } else {
+        const targetEl = document.getElementById(qrScannerConfig.targetId);
+        let valueToFill = code;
+        let toastMsg = `Считан код: ${code}`;
+
+        if (["issue-sn", "install-sn", "return-sn"].includes(qrScannerConfig.targetId)) {
+          const found = window.db.findEquipmentByCode(code);
+          if (found) {
+            valueToFill = found.serial_number;
+            if (found.serial_number.toLowerCase() !== code.toLowerCase()) {
+              toastMsg = `Найден по IMEI → S/N: ${found.serial_number}`;
+            }
+          }
+        }
+
+        if (targetEl) {
+          targetEl.value = valueToFill;
+          targetEl.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+        await closeQrScanner(true);
+        showToast(toastMsg, "success");
+      }
+    };
+
+    try {
+      await qrScannerInstance.start(
+        { facingMode: "environment", width: { ideal: 1280 }, height: { ideal: 720 } },
+        scanConfig,
+        onDecodeSuccess
+      );
+    } catch (constraintErr) {
+      await qrScannerInstance.start(
+        { facingMode: "environment" },
+        scanConfig,
+        onDecodeSuccess
+      );
+    }
   } catch (err) {
     if (statusEl) statusEl.textContent = "Не удалось запустить камеру: " + (err?.message || err);
     showToast("Не удалось открыть камеру. Проверьте разрешения браузера.", "error");
@@ -3064,16 +3119,19 @@ function openPrintLabelsModal(serialNumbers) {
 
   sheet.innerHTML = sns.map((sn, idx) => {
     const eq = eqMap.get(sn.toLowerCase());
-    const last4 = sn.length > 4 ? `...${sn.slice(-4)}` : sn;
+    const hasImei = Boolean(eq?.imei && eq.imei.trim());
+    const barcodeValue = hasImei ? eq.imei.trim() : sn;
+    const last4 = barcodeValue.length > 4 ? `...${barcodeValue.slice(-4)}` : barcodeValue;
+    const codeTag = hasImei ? `IMEI ${last4}` : `SN ${last4}`;
     const rawModel = eq?.type_name || "Оборудование";
     const shortModel = rawModel.length > 26 ? `${rawModel.slice(0, 24)}..` : rawModel;
     const recDate = eq?.received_date || "—";
 
     return `
-      <div class="barcode-label-card">
-        <svg id="barcode-svg-${idx}" class="w-full"></svg>
+      <div class="barcode-label-card" data-barcode-val="${escapeAttr(barcodeValue)}">
+        <svg id="barcode-svg-${idx}"></svg>
         <div class="barcode-label-meta">
-          <div class="font-mono font-bold text-xs tracking-wider text-slate-900">${escapeAttr(last4)}</div>
+          <div class="font-mono font-bold text-xs tracking-wider text-slate-900">${escapeAttr(codeTag)}</div>
           <div class="text-[10px] font-semibold text-slate-800 truncate">${escapeAttr(shortModel)}</div>
           <div class="text-[9px] text-slate-500 font-mono">${escapeAttr(recDate)}</div>
         </div>
@@ -3084,18 +3142,20 @@ function openPrintLabelsModal(serialNumbers) {
   sns.forEach((sn, idx) => {
     const svgEl = document.getElementById(`barcode-svg-${idx}`);
     if (svgEl) {
+      const eq = eqMap.get(sn.toLowerCase());
+      const barcodeValue = (eq?.imei && eq.imei.trim()) ? eq.imei.trim() : sn;
       try {
-        JsBarcode(svgEl, sn, {
+        JsBarcode(svgEl, barcodeValue, {
           format: "CODE128",
-          width: 1.5,
-          height: 36,
+          width: 1.6,
+          height: 40,
           displayValue: false,
-          margin: 2,
+          margin: 4,
           background: "#ffffff",
           lineColor: "#000000"
         });
       } catch (e) {
-        svgEl.outerHTML = `<div class="text-[10px] font-mono text-rose-600">${escapeAttr(sn)}</div>`;
+        svgEl.outerHTML = `<div class="text-[10px] font-mono text-rose-600">${escapeAttr(barcodeValue)}</div>`;
       }
     }
   });

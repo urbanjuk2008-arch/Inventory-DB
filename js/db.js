@@ -5,7 +5,7 @@
  * Запись/обновление/удаление защищены RLS по заголовку x-editor-pin.
  */
 
-const APP_VERSION = "v1.5.2";
+const APP_VERSION = "v1.5.3";
 window.APP_VERSION = APP_VERSION;
 
 const SUPABASE_URL = "https://rzjliungudkglppduhcc.supabase.co";
@@ -728,6 +728,16 @@ class InventoryDatabase {
     return this.data.equipment.find(e => e.serial_number.toLowerCase() === cleanSn.toLowerCase()) || null;
   }
 
+  findEquipmentByCode(code) {
+    if (!code) return null;
+    const clean = String(code).trim().toLowerCase();
+    return (
+      this.data.equipment.find(e => e.serial_number.toLowerCase() === clean) ||
+      this.data.equipment.find(e => e.imei && e.imei.trim().toLowerCase() === clean) ||
+      null
+    );
+  }
+
   getEquipmentWithDetails() {
     return this.data.equipment.map(eq => {
       const type = this.getEquipmentTypeById(eq.equipment_type_id);
@@ -1184,7 +1194,7 @@ class InventoryDatabase {
   // --------------------------------------------------------------------------
   async performIssue(data) {
     const { serial_number, employee_id, datetime, notes, transfer_type, in_track_trace } = data;
-    const eq = this.getEquipmentBySN(serial_number);
+    const eq = this.findEquipmentByCode(serial_number);
     if (!eq) throw new Error(`Оборудование ${serial_number} не найдено.`);
 
     const isFullTransfer = transfer_type === "Полная передача";
@@ -1281,7 +1291,7 @@ class InventoryDatabase {
       notes
     } = data;
 
-    const eq = this.getEquipmentBySN(serial_number);
+    const eq = this.findEquipmentByCode(serial_number);
     if (!eq) throw new Error(`Оборудование ${serial_number} не найдено.`);
 
     const accValidation = this.validateAccountNumber(account_number);
@@ -1362,7 +1372,7 @@ class InventoryDatabase {
       notes
     } = data;
 
-    const eq = this.getEquipmentBySN(serial_number);
+    const eq = this.findEquipmentByCode(serial_number);
     if (!eq) throw new Error(`Оборудование ${serial_number} не найдено.`);
 
     let targetStatusName = "на складе";

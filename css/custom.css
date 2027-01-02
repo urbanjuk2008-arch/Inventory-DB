@@ -464,7 +464,10 @@ body:not(.super-editor-enabled) .super-editor-only {
 
 .barcode-label-card svg {
   max-width: 100%;
+  width: auto;
   height: auto;
+  display: block;
+  margin: 0 auto;
 }
 
 .barcode-label-meta {
