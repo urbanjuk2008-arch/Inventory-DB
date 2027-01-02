@@ -1,5 +1,5 @@
 /**
- * app.js — Главный контроллер пользовательского интерфейса (v1.5.5)
+ * app.js — Главный контроллер пользовательского интерфейса (v1.5.6)
  */
 
 const INFLOW_DRAFT_KEY = "draft_inflow_form";
@@ -20,7 +20,7 @@ let qrScannerConfig = { targetId: null, continuous: false, lastScanned: "", last
 // Инициализация при загрузке страницы
 document.addEventListener("DOMContentLoaded", async () => {
   const verEl = document.getElementById("app-version-badge");
-  if (verEl) verEl.textContent = window.APP_VERSION || "v1.5.5";
+  if (verEl) verEl.textContent = window.APP_VERSION || "v1.5.6";
 
   syncThemeUI();
   syncDensityUI();
@@ -256,9 +256,9 @@ function syncEditorModeUI() {
   if (isEditor) {
     document.body.classList.add("editor-enabled", "admin-enabled");
     document.body.classList.toggle("super-editor-enabled", isSuper);
-    if (headerName) headerName.textContent = `${isSuper ? "Супер-редактор" : "Редактор"}: ${editorName}`;
+    if (headerName) headerName.textContent = `${isSuper ? "С-редактор" : "Редактор"}: ${editorName}`;
     if (statusText) {
-      statusText.innerHTML = `<span class="text-emerald-600 font-bold flex items-center gap-1.5"><i data-lucide="unlock" class="w-4 h-4"></i> ${isSuper ? "СУПЕР-РЕДАКТОР" : "РЕЖИМ РЕДАКТОРА"} (${editorName})</span>`;
+      statusText.innerHTML = `<span class="text-emerald-600 font-bold flex items-center gap-1.5"><i data-lucide="unlock" class="w-4 h-4"></i> ${isSuper ? "С-РЕДАКТОР" : "РЕЖИМ РЕДАКТОРА"} (${editorName})</span>`;
     }
   } else {
     document.body.classList.remove("editor-enabled", "admin-enabled", "super-editor-enabled");
@@ -337,7 +337,7 @@ function initEditorModeUI() {
         renderAllViews();
         showToast(
           loginRes.is_super_editor
-            ? `Добро пожаловать, ${canonicalName}! Активирован режим Супер-редактора.`
+            ? `Добро пожаловать, ${canonicalName}! Активирован режим С-редактора.`
             : `Добро пожаловать, ${canonicalName}! Режим редактора активирован.`,
           "success"
         );

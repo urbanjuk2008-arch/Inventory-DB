@@ -1,6 +1,12 @@
-# Changelog & AI Handoff Summary — Current Version: `v1.5.5`
+# Changelog & AI Handoff Summary — Current Version: `v1.5.6`
 
 > **Versioning Policy (SemVer):** Every future code/bugfix release must bump `APP_VERSION` in `js/db.js` (`v1.3.1` for fixes, `v1.4.0` for new features) and document all changes under that version in `CHANGELOG.md`.
+
+---
+
+## `v1.5.6` — Role Display Shortened to «С-редактор»
+- Renamed all UI role labels, status badges, toasts, and modal badges from «Супер-редактор» to «С-редактор».
+- Bumped `APP_VERSION` and cache-busting `?v=1.5.6` query strings.
 
 ---
 

@@ -5,7 +5,7 @@
  * Запись/обновление/удаление защищены RLS по заголовку x-editor-pin.
  */
 
-const APP_VERSION = "v1.5.5";
+const APP_VERSION = "v1.5.6";
 window.APP_VERSION = APP_VERSION;
 
 const SUPABASE_URL = "https://rzjliungudkglppduhcc.supabase.co";
@@ -1031,7 +1031,7 @@ class InventoryDatabase {
 
   async updateEquipmentFull(sn, payload) {
     if (!this.isSuperEditorMode()) {
-      throw new Error("Недостаточно прав: редактирование карточки доступно только Супер-редактору.");
+      throw new Error("Недостаточно прав: редактирование карточки доступно только С-редактору.");
     }
     const eq = this.getEquipmentBySN(sn);
     if (!eq) throw new Error(`Оборудование ${sn} не найдено.`);
@@ -1097,7 +1097,7 @@ class InventoryDatabase {
           has_imei: Boolean(eq.imei),
           in_track_trace: Boolean(eq.in_track_trace),
           is_processed: true,
-          notes: payload.audit_note || `Редактирование карточки супер-редактором (${updateObj.comments || "без комментария"})`
+          notes: payload.audit_note || `Редактирование карточки С-редактором (${updateObj.comments || "без комментария"})`
         })
         .select()
         .single();
@@ -1519,7 +1519,7 @@ class InventoryDatabase {
   }
 
   async createInventory(title) {
-    if (!this.isSuperEditorMode()) throw new Error("Доступно только Супер-редактору.");
+    if (!this.isSuperEditorMode()) throw new Error("Доступно только С-редактору.");
     const cleanTitle = String(title || "").trim();
     if (!cleanTitle) throw new Error("Введите название инвентаризации.");
 
@@ -1574,7 +1574,7 @@ class InventoryDatabase {
   }
 
   async updateInventoryItem(itemId, updates) {
-    if (!this.isSuperEditorMode()) throw new Error("Доступно только Супер-редактору.");
+    if (!this.isSuperEditorMode()) throw new Error("Доступно только С-редактору.");
     const item = (this.data.inventory_items || []).find(i => Number(i.id) === Number(itemId));
     if (!item) throw new Error("Позиция ревизии не найдена.");
 
@@ -1618,7 +1618,7 @@ class InventoryDatabase {
   }
 
   async completeInventory(inventoryId, summaryNotes = "") {
-    if (!this.isSuperEditorMode()) throw new Error("Доступно только Супер-редактору.");
+    if (!this.isSuperEditorMode()) throw new Error("Доступно только С-редактору.");
     const inv = (this.data.inventories || []).find(i => Number(i.id) === Number(inventoryId));
     if (!inv) throw new Error("Инвентаризация не найдена.");
 
