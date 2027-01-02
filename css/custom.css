@@ -341,40 +341,66 @@ html.dark .preview-box {
    КОМПАКТНЫЙ РЕЖИМ (html.compact)
    ============================================================================ */
 html.compact main {
-  padding-top: 0.75rem !important;
-  padding-bottom: 0.75rem !important;
+  padding-top: 0.45rem !important;
+  padding-bottom: 0.45rem !important;
+  padding-left: 0.65rem !important;
+  padding-right: 0.65rem !important;
 }
 
 html.compact .space-y-6 > :not([hidden]) ~ :not([hidden]),
-html.compact .space-y-4 > :not([hidden]) ~ :not([hidden]) {
-  margin-top: 0.65rem !important;
+html.compact .space-y-4 > :not([hidden]) ~ :not([hidden]),
+html.compact .space-y-3 > :not([hidden]) ~ :not([hidden]) {
+  margin-top: 0.45rem !important;
 }
 
+html.compact .gap-4,
+html.compact .sm\:gap-6,
+html.compact .sm\:gap-4 {
+  gap: 0.5rem !important;
+}
+
+html.compact .p-3\.5,
 html.compact .p-4,
 html.compact .p-5,
+html.compact .sm\:p-4,
 html.compact .sm\:p-5,
 html.compact .sm\:p-8 {
-  padding: 0.75rem !important;
+  padding: 0.55rem 0.65rem !important;
+}
+
+html.compact .pb-3,
+html.compact .sm\:pb-4,
+html.compact .mb-4,
+html.compact .sm\:mb-6 {
+  padding-bottom: 0.45rem !important;
+  margin-bottom: 0.45rem !important;
 }
 
 html.compact .rounded-2xl {
-  border-radius: 0.85rem !important;
+  border-radius: 0.65rem !important;
 }
 
 html.compact table th,
 html.compact table td {
-  padding-top: 0.4rem !important;
-  padding-bottom: 0.4rem !important;
-  padding-left: 0.5rem !important;
-  padding-right: 0.5rem !important;
-  font-size: 0.75rem !important;
+  padding-top: 0.3rem !important;
+  padding-bottom: 0.3rem !important;
+  padding-left: 0.45rem !important;
+  padding-right: 0.45rem !important;
+  font-size: 0.72rem !important;
 }
 
 html.compact input:not([type="checkbox"]):not([type="radio"]):not([type="color"]),
-html.compact select {
-  padding-top: 0.4rem !important;
-  padding-bottom: 0.4rem !important;
-  min-height: 36px !important;
+html.compact select,
+html.compact textarea {
+  padding-top: 0.32rem !important;
+  padding-bottom: 0.32rem !important;
+  min-height: 32px !important;
+  font-size: 0.8rem !important;
+}
+
+html.compact button[type="submit"] {
+  padding-top: 0.48rem !important;
+  padding-bottom: 0.48rem !important;
 }
 
 html.compact #kpi-total,
@@ -383,8 +409,30 @@ html.compact #kpi-subscriber,
 html.compact #kpi-employee,
 html.compact #kpi-search-dz,
 html.compact #kpi-written-off {
-  font-size: 1.25rem !important;
-  line-height: 1.5rem !important;
+  font-size: 1.1rem !important;
+  line-height: 1.3rem !important;
+}
+
+/* В плотном режиме убираем пустую правую колонку в формах операций — растягиваем поля на всю ширину */
+html.compact #tab-operations .form-container form > .grid.lg\:grid-cols-12 {
+  grid-template-columns: minmax(0, 1fr) !important;
+}
+
+html.compact #tab-operations .form-container form > .grid.lg\:grid-cols-12 > div {
+  grid-column: 1 / -1 !important;
+}
+
+html.compact #tab-operations #form-inflow .lg\:col-span-4 > div:first-child {
+  display: none !important;
+}
+
+html.compact #tab-operations .preview-box {
+  min-height: 0 !important;
+}
+
+html.compact #tab-operations .preview-box > div {
+  padding: 0.55rem 0.75rem !important;
+  flex-direction: row !important;
 }
 
 

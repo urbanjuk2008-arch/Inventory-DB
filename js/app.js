@@ -464,6 +464,9 @@ function renderStatusChart(breakdown) {
 
   const list = Array.isArray(breakdown) ? breakdown : [];
   const labels = list.map(d => `${d.type_name} (${d.total})`);
+  const totalAltel = list.reduce((sum, d) => sum + (d.altel || 0), 0);
+  const totalKcell = list.reduce((sum, d) => sum + (d.kcell || 0), 0);
+  const totalNone = list.reduce((sum, d) => sum + (d.none || 0), 0);
 
   if (statusChartInstance) {
     statusChartInstance.destroy();
@@ -475,20 +478,20 @@ function renderStatusChart(breakdown) {
       labels: labels.length ? labels : ["Нет остатков на складе"],
       datasets: [
         {
-          label: "Altel",
-          data: list.length ? list.map(d => d.Altel) : [0],
+          label: `Altel (${totalAltel} шт.)`,
+          data: list.length ? list.map(d => d.altel || 0) : [0],
           backgroundColor: "#d946ef",
           borderRadius: 4
         },
         {
-          label: "Kcell",
-          data: list.length ? list.map(d => d.Kcell) : [0],
+          label: `Kcell (${totalKcell} шт.)`,
+          data: list.length ? list.map(d => d.kcell || 0) : [0],
           backgroundColor: "#0ea5e9",
           borderRadius: 4
         },
         {
-          label: "Без оператора",
-          data: list.length ? list.map(d => d.none) : [0],
+          label: `Без оператора (${totalNone} шт.)`,
+          data: list.length ? list.map(d => d.none || 0) : [0],
           backgroundColor: "#94a3b8",
           borderRadius: 4
         }
