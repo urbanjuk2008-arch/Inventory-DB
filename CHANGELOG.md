@@ -1,6 +1,13 @@
-# Changelog & AI Handoff Summary — Current Version: `v1.5.0`
+# Changelog & AI Handoff Summary — Current Version: `v1.5.1`
 
 > **Versioning Policy (SemVer):** Every future code/bugfix release must bump `APP_VERSION` in `js/db.js` (`v1.3.1` for fixes, `v1.4.0` for new features) and document all changes under that version in `CHANGELOG.md`.
+
+---
+
+## `v1.5.1` — Dashboard Chart Fix, Full-Width Compact Forms & Cache Busting
+- Fixed `renderStatusChart()` in `js/app.js` to read lowercase `altel` / `kcell` fields from `getDashboardAnalytics()` and display per-operator totals in the legend, plus explicit height (`h-[260px] sm:h-[300px] w-full`) on the canvas container in `index.html`.
+- Tightened `html.compact` mode in `css/custom.css` (`max-width: 100%` on `main`, collapsed 2-column operation forms to full-width single-column without empty right-hand space, compact preview boxes).
+- Bumped `APP_VERSION` and cache-busting `?v=1.5.1` query strings in `index.html`.
 
 ---
 
